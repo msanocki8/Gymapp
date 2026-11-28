@@ -70,12 +70,7 @@ export function MealSection({
         </View>
       ) : (
         entries.map((entry) => (
-          <Pressable
-            key={entry.id}
-            accessibilityRole="button"
-            accessibilityHint="Przytrzymaj, aby usunąć"
-            onLongPress={() => onRemove(entry)}
-            style={({ pressed }) => [styles.item, pressed && styles.pressed]}>
+          <View key={entry.id} style={styles.item}>
             <View style={styles.itemText}>
               <Text style={styles.itemName} numberOfLines={1}>{entry.name}</Text>
               <Text style={styles.itemMeta} numberOfLines={1}>
@@ -83,7 +78,23 @@ export function MealSection({
               </Text>
             </View>
             <Text style={styles.itemKcal}>{formatKcal(entry.kcal)} kcal</Text>
-          </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Usuń ${entry.name} z ${label}`}
+              hitSlop={8}
+              onPress={() => onRemove(entry)}
+              style={({ pressed }) => [styles.removeButton, pressed && styles.pressed]}>
+              <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
+                <Path
+                  d="M4 7h16M10 11v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3"
+                  stroke="#FCA5A5"
+                  strokeWidth={1.8}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </Svg>
+            </Pressable>
+          </View>
         ))
       )}
     </ObsidianCard>
@@ -130,5 +141,15 @@ const styles = StyleSheet.create({
   itemName: { color: '#F5F7F2', fontSize: 13.5, fontWeight: '700' },
   itemMeta: { color: '#7F8983', fontSize: 11 },
   itemKcal: { color: '#A3E635', fontSize: 12.5, fontWeight: '800' },
+  removeButton: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(248,113,113,0.08)',
+    borderColor: 'rgba(248,113,113,0.2)',
+    borderRadius: 16,
+    borderWidth: 1,
+    height: 32,
+    justifyContent: 'center',
+    width: 32,
+  },
   pressed: { opacity: 0.75 },
 });

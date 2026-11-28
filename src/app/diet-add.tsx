@@ -272,12 +272,12 @@ export default function DietAddScreen() {
   };
 
   const recalculateVision = async () => {
-    if (!visionPhoto || analyzingPhoto) return;
+    if ((!visionPhoto && !visionDescription.trim()) || analyzingPhoto) return;
     setAnalyzingPhoto(true);
     setVisionError(null);
     try {
       const items = await analyzeMealPhoto(
-        visionPhoto.base64,
+        visionPhoto?.base64 ?? null,
         session?.access_token ?? null,
         isDetailedVision ? visionDescription : undefined,
       );
@@ -285,7 +285,7 @@ export default function DietAddScreen() {
       setSaveError(null);
       setMode('vision-results');
     } catch (reason) {
-      setVisionError(errorText(reason, 'Nie udało się przygotować zdjęcia do analizy.'));
+      setVisionError(errorText(reason, 'Nie udało się oszacować dania.'));
     } finally {
       setAnalyzingPhoto(false);
     }
@@ -531,7 +531,7 @@ export default function DietAddScreen() {
             <DietHeader eyebrow={`DODAJ DO: ${mealLabel.toUpperCase()}`} title="Dokładny pomiar AI" />
             <ObsidianCard contentStyle={styles.amountCard}>
               <Text style={dietUi.muted}>
-                Dodaj zdjęcie i opisz danie lub markę. AI uwzględni opis; wartości nadal są szacunkiem, który możesz poprawić przed zapisem.
+                Zdjęcie jest opcjonalne. Możesz dodać fotografię, opisać danie lub zrobić obie rzeczy. Wartości AI są szacunkiem, który możesz poprawić przed zapisem.
               </Text>
               {visionPhoto ? (
                 <Image
@@ -554,7 +554,7 @@ export default function DietAddScreen() {
                 accessibilityLabel="Opis dania dla agenta AI"
                 value={visionDescription}
                 onChangeText={setVisionDescription}
-                placeholder="np. Burger Drwala z McDonald's"
+                placeholder="np. Burger Drwala z McDonald's (możesz podać sam opis)"
                 placeholderTextColor="#68736B"
                 selectionColor="#A3E635"
                 maxLength={300}
@@ -563,9 +563,9 @@ export default function DietAddScreen() {
                 style={styles.visionDescription}
               />
               <WorkoutButton
-                label={analyzingPhoto ? 'Przeliczam…' : 'Przelicz ponownie'}
+                label={analyzingPhoto ? 'Analizuję…' : visionDrafts.length ? 'Przelicz ponownie' : 'Analizuj danie'}
                 onPress={() => { void recalculateVision(); }}
-                disabled={!visionPhoto || analyzingPhoto}
+                disabled={(!visionPhoto && !visionDescription.trim()) || analyzingPhoto}
               />
               {visionError ? <Text style={dietUi.error}>{visionError}</Text> : null}
             </ObsidianCard>
@@ -605,7 +605,7 @@ export default function DietAddScreen() {
                 <WorkoutButton
                   label={analyzingPhoto ? 'Przeliczam…' : 'Przelicz ponownie'}
                   onPress={() => { void recalculateVision(); }}
-                  disabled={!visionPhoto || analyzingPhoto}
+                  disabled={(!visionPhoto && !visionDescription.trim()) || analyzingPhoto}
                 />
                 {visionError ? <Text style={dietUi.error}>{visionError}</Text> : null}
               </ObsidianCard>
@@ -643,8 +643,11 @@ export default function DietAddScreen() {
               </>
             ) : (
               <ObsidianCard contentStyle={styles.amountCard}>
-                <Text style={dietUi.muted}>Nie udało się rozpoznać składników na zdjęciu.</Text>
-                <WorkoutButton label="Wybierz inne zdjęcie" onPress={() => setMode(isDetailedVision ? 'vision-detailed' : 'vision')} />
+                <Text style={dietUi.muted}>Nie udało się oszacować składników. Doprecyzuj opis lub dodaj zdjęcie i spróbuj ponownie.</Text>
+                <WorkoutButton
+                  label={isDetailedVision ? 'Wróć do analizy' : 'Wybierz inne zdjęcie'}
+                  onPress={() => setMode(isDetailedVision ? 'vision-detailed' : 'vision')}
+                />
               </ObsidianCard>
             )}
           </>

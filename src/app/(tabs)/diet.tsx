@@ -50,7 +50,7 @@ const ADD_OPTIONS: { mode: AddAction; title: string; detail: string; icon: 'manu
   { mode: 'search', title: 'Dodaj swój produkt', detail: 'Wyszukaj produkt lub wpisz własne wartości.', icon: 'manual' },
   { mode: 'barcode', title: 'Zeskanuj kod QR', detail: 'Odczytaj kod QR lub kreskowy produktu.', icon: 'barcode' },
   { mode: 'vision', title: 'Zrób zdjęcie', detail: 'Rozpoznaj składniki i oszacuj wartości odżywcze.', icon: 'camera' },
-  { mode: 'vision-detailed', title: 'Dokładny pomiar z agentem AI', detail: 'Dodaj zdjęcie i opisz danie dokładniej.', icon: 'ai' },
+  { mode: 'vision-detailed', title: 'Dokładny pomiar z agentem AI', detail: 'Dodaj zdjęcie lub opisz danie dokładniej.', icon: 'ai' },
 ];
 
 function AddOptionIcon({ icon }: { icon: (typeof ADD_OPTIONS)[number]['icon'] }) {
@@ -173,7 +173,7 @@ export default function DietScreen() {
               onRemove={(entry) => confirmRemove(entry, () => void day.remove(entry.id))}
             />
           ))}
-          {day.entries.length ? <Text style={styles.hint}>Przytrzymaj produkt, aby go usunąć.</Text> : null}
+          {day.entries.length ? <Text style={styles.hint}>Naciśnij ikonę kosza przy produkcie, aby go usunąć.</Text> : null}
         </View>
       </ScrollView>
       <Modal

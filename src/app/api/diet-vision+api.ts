@@ -39,14 +39,14 @@ export async function POST(request: Request) {
 
   const contentLength = Number(request.headers.get('content-length') ?? 0);
   if (contentLength > maxRequestBytes) {
-    return jsonResponse({ error: 'Zdjęcie jest zbyt duże. Spróbuj wybrać mniejsze.' }, 413);
+    return jsonResponse({ error: 'Dane analizy są zbyt duże. Spróbuj użyć mniejszego zdjęcia.' }, 413);
   }
 
   let body: unknown;
   try {
     const rawBody = await request.text();
     if (new TextEncoder().encode(rawBody).byteLength > maxRequestBytes) {
-      return jsonResponse({ error: 'Zdjęcie jest zbyt duże. Spróbuj wybrać mniejsze.' }, 413);
+      return jsonResponse({ error: 'Dane analizy są zbyt duże. Spróbuj użyć mniejszego zdjęcia.' }, 413);
     }
     body = JSON.parse(rawBody);
   } catch {
@@ -55,23 +55,32 @@ export async function POST(request: Request) {
 
   if (
     !isRecord(body)
-    || typeof body.image !== 'string'
-    || body.image.length > maxImageLength
-    || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.image)
-    || !['image/jpeg', 'image/png', 'image/webp'].includes(String(body.mimeType))
+    || (body.image !== undefined && typeof body.image !== 'string')
+    || (typeof body.image === 'string' && (
+      body.image.length > maxImageLength
+      || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.image)
+      || !['image/jpeg', 'image/png', 'image/webp'].includes(String(body.mimeType))
+    ))
     || (body.description !== undefined
       && (typeof body.description !== 'string' || body.description.length > maxDescriptionLength))
   ) {
-    return jsonResponse({ error: 'Nieprawidłowe lub zbyt duże zdjęcie.' }, 400);
+    return jsonResponse({ error: 'Nieprawidłowe lub zbyt duże dane analizy.' }, 400);
   }
 
+  const image = typeof body.image === 'string' ? body.image : '';
   const description = typeof body.description === 'string' ? body.description.trim() : '';
+  if (!image && !description) {
+    return jsonResponse({ error: 'Dodaj zdjęcie lub opisz danie.' }, 400);
+  }
+
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    return jsonResponse({ error: 'Analiza zdjęć nie jest skonfigurowana na serwerze. Brakuje klucza API Gemini.' }, 503);
+    return jsonResponse({ error: 'Analiza AI nie jest skonfigurowana na serwerze. Brakuje klucza API Gemini.' }, 503);
   }
 
-  const prompt = `Rozpoznaj widoczne na zdjęciu składniki jedzenia i oszacuj ich porcje. Odpowiedz wyłącznie poprawnym JSON-em zgodnym ze schematem. Wszystkie nazwy podaj po polsku. Dla każdego składnika podaj gramaturę porcji oraz kalorie, białko, węglowodany i tłuszcz dla tej porcji. Jeśli użytkownik doprecyzował markę lub nazwę dania, uwzględnij tę informację i użyj wiarygodnych znanych wartości odżywczych, jeśli je znasz; nie przedstawiaj niepewnych danych jako dokładnych. Nie dodawaj sztućców, naczyń ani niepewnych składników. Jeśli nie widać jedzenia, zwróć {"items":[]}.`;
+  const prompt = `${image
+    ? 'Rozpoznaj widoczne na zdjęciu składniki jedzenia i oszacuj ich porcje.'
+    : 'Na podstawie opisu użytkownika oszacuj typowe składniki i porcje tego dania.'} Odpowiedz wyłącznie poprawnym JSON-em zgodnym ze schematem. Wszystkie nazwy podaj po polsku. Dla każdego składnika podaj gramaturę porcji oraz kalorie, białko, węglowodany i tłuszcz dla tej porcji. Jeśli użytkownik doprecyzował markę lub nazwę dania, uwzględnij tę informację i użyj wiarygodnych znanych wartości odżywczych, jeśli je znasz; nie przedstawiaj niepewnych danych jako dokładnych. Nie dodawaj sztućców, naczyń ani niepewnych składników. Jeśli nie da się wiarygodnie oszacować składników, zwróć {"items":[]}.`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), geminiTimeoutMs);
@@ -88,7 +97,7 @@ export async function POST(request: Request) {
             parts: [
               { text: prompt },
               ...(description ? [{ text: `Doprecyzowanie dania przez użytkownika: ${description}` }] : []),
-              { inline_data: { mime_type: body.mimeType, data: body.image } },
+              ...(image ? [{ inline_data: { mime_type: body.mimeType, data: image } }] : []),
             ],
           }],
           generationConfig: {
@@ -122,7 +131,7 @@ export async function POST(request: Request) {
     );
   } catch {
     if (controller.signal.aborted) {
-      return jsonResponse({ error: 'Analiza zdjęcia przekroczyła limit czasu. Spróbuj ponownie.' }, 504);
+      return jsonResponse({ error: 'Analiza dania przekroczyła limit czasu. Spróbuj ponownie.' }, 504);
     }
     return jsonResponse({ error: 'Nie udało się połączyć z Gemini. Sprawdź połączenie i spróbuj ponownie.' }, 502);
   } finally {
@@ -137,7 +146,7 @@ export async function POST(request: Request) {
       return jsonResponse({ error: 'Klucz Gemini jest nieprawidłowy lub nie ma uprawnień do tego modelu.' }, 502);
     }
     if (response.status === 400) {
-      return jsonResponse({ error: 'Gemini odrzucił żądanie analizy zdjęcia (HTTP 400).' }, 502);
+      return jsonResponse({ error: 'Gemini odrzucił żądanie analizy (HTTP 400).' }, 502);
     }
     if (response.status === 404) {
       return jsonResponse({ error: 'Model Gemini 3.5 Flash-Lite nie jest dostępny dla tego klucza API.' }, 502);
@@ -156,7 +165,7 @@ export async function POST(request: Request) {
   }
   const candidate = result.candidates[0];
   if (!isRecord(candidate) || !isRecord(candidate.content) || !Array.isArray(candidate.content.parts)) {
-    return jsonResponse({ error: 'Gemini nie rozpoznał składników na zdjęciu.' }, 502);
+    return jsonResponse({ error: 'Gemini nie oszacował składników dania.' }, 502);
   }
   const text = candidate.content.parts
     .filter((part): part is Record<string, unknown> => isRecord(part) && typeof part.text === 'string')
