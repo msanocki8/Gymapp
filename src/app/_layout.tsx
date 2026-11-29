@@ -1,5 +1,6 @@
 import '../../global.css';
 
+import { useEffect } from 'react';
 import { DarkTheme, Redirect, Stack, ThemeProvider, useGlobalSearchParams, useSegments } from 'expo-router';
 import type { Href } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -89,6 +90,35 @@ function AppNavigator() {
 }
 
 export default function RootLayout() {
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    let refreshFrame: number | null = null;
+    const refreshLayout = () => {
+      if (refreshFrame !== null) window.cancelAnimationFrame(refreshFrame);
+      refreshFrame = window.requestAnimationFrame(() => {
+        refreshFrame = null;
+        window.dispatchEvent(new Event('resize'));
+        window.visualViewport?.dispatchEvent(new Event('resize'));
+      });
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refreshLayout();
+    };
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) refreshLayout();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pageshow', handlePageShow);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pageshow', handlePageShow);
+      if (refreshFrame !== null) window.cancelAnimationFrame(refreshFrame);
+    };
+  }, []);
+
   return (
     <ThemeProvider value={DarkTheme}>
       <WebSafeAreaInsets>
