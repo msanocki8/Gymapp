@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -105,26 +105,30 @@ export default function AiCoachScreen() {
   const serializedPlans = serializeWorkoutPlans(plans);
   const [webViewportHeight, setWebViewportHeight] = useState<number | null>(null);
 
+  const syncWebViewportHeight = useCallback(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const height = Math.round(window.visualViewport?.height ?? window.innerHeight);
+    setWebViewportHeight((current) => current === height ? current : height);
+  }, []);
+
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
 
     const visualViewport = window.visualViewport;
-    const updateViewport = () => {
-      const height = Math.round(visualViewport?.height ?? window.innerHeight);
-      setWebViewportHeight((current) => current === height ? current : height);
-    };
-
-    updateViewport();
-    window.addEventListener('resize', updateViewport);
-    visualViewport?.addEventListener('resize', updateViewport);
-    visualViewport?.addEventListener('scroll', updateViewport);
+    const frame = window.requestAnimationFrame(syncWebViewportHeight);
+    window.addEventListener('resize', syncWebViewportHeight);
+    window.addEventListener('focusout', syncWebViewportHeight);
+    visualViewport?.addEventListener('resize', syncWebViewportHeight);
+    visualViewport?.addEventListener('scroll', syncWebViewportHeight);
 
     return () => {
-      window.removeEventListener('resize', updateViewport);
-      visualViewport?.removeEventListener('resize', updateViewport);
-      visualViewport?.removeEventListener('scroll', updateViewport);
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize', syncWebViewportHeight);
+      window.removeEventListener('focusout', syncWebViewportHeight);
+      visualViewport?.removeEventListener('resize', syncWebViewportHeight);
+      visualViewport?.removeEventListener('scroll', syncWebViewportHeight);
     };
-  }, []);
+  }, [syncWebViewportHeight]);
 
   useEffect(() => {
     void reloadPlans();
@@ -198,7 +202,12 @@ export default function AiCoachScreen() {
     <SafeAreaView
       className={Platform.OS === 'web' ? 'ai-coach-viewport' : undefined}
       edges={['top', 'left', 'right']}
-      style={styles.safeArea}>
+      style={[
+        styles.safeArea,
+        Platform.OS === 'web' && webViewportHeight !== null
+          ? { height: webViewportHeight }
+          : undefined,
+      ]}>
       <AmbientBackground blurTarget={blurTarget} />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
@@ -326,6 +335,7 @@ export default function AiCoachScreen() {
                 value={draft}
                 onChangeText={setDraft}
                 onSubmitEditing={handleSubmitEditing}
+                onBlur={syncWebViewportHeight}
                 onKeyPress={(event) => {
                   if (
                     Platform.OS === 'web'
