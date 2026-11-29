@@ -20,7 +20,7 @@ export type WorkoutPlan = {
 export type WorkoutExerciseConfig = {
   name: string;
   exerciseId?: string;
-  sets: { weight: string; reps: string; previous?: string }[];
+  sets: { weight: string; reps: string; previous?: string; targetRir?: number }[];
 };
 
 export type WorkoutSession = {
@@ -276,10 +276,17 @@ function parseExerciseConfigs(value: Json | null): WorkoutExerciseConfig[] | und
     for (const set of item.sets) {
       if (!isJsonObject(set) || typeof set.weight !== 'string' || typeof set.reps !== 'string') return undefined;
       if (set.previous !== undefined && typeof set.previous !== 'string') return undefined;
+      if (
+        set.targetRir !== undefined
+        && (typeof set.targetRir !== 'number' || !Number.isInteger(set.targetRir) || set.targetRir < 0 || set.targetRir > 5)
+      ) {
+        return undefined;
+      }
       sets.push({
         weight: set.weight,
         reps: set.reps,
         ...(typeof set.previous === 'string' ? { previous: set.previous } : {}),
+        ...(typeof set.targetRir === 'number' ? { targetRir: set.targetRir } : {}),
       });
     }
     if (item.exerciseId !== undefined && typeof item.exerciseId !== 'string') return undefined;

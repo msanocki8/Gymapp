@@ -15,10 +15,13 @@ import {
 import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AiCoachPlanCard } from '@/components/ai-coach-plan-card';
 import { AmbientBackground } from '@/components/ambient-background';
 import { APP_BOTTOM_BAR_CONTENT_HEIGHT, AppBottomBar } from '@/components/app-bottom-bar';
+import { exerciseLibrary } from '@/constants/exercise-library';
 import { useAuth } from '@/hooks/use-auth';
 import { useGymApp } from '@/hooks/use-gym-app';
+import type { AiCoachWorkoutPlan } from '@/lib/ai-coach-plan';
 import {
   AiCoachRequestError,
   requestAiCoachReply,
@@ -26,7 +29,12 @@ import {
   type AiCoachMessage,
 } from '@/services/ai-coach';
 
-type ChatMessage = AiCoachMessage & { id: number | 'welcome' };
+type ChatMessage = AiCoachMessage & {
+  id: number | 'welcome';
+  workoutPlan?: AiCoachWorkoutPlan;
+  planSaveState?: 'saving' | 'saved';
+  planSaveError?: string;
+};
 
 const quickPrompts = [
   'Boli mnie bark przy wyciskaniu — co zmienić?',
@@ -93,13 +101,14 @@ function FormattedMessage({ content }: { content: string }) {
 export default function AiCoachScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { userName, plans, plansLoading, plansError, reloadPlans } = useGymApp();
+  const { userName, plans, plansLoading, plansError, reloadPlans, addPlan } = useGymApp();
   const { session } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const nextMessageId = useRef(0);
+  const savingPlanIds = useRef(new Set<number>());
   const scrollRef = useRef<ScrollViewInstance>(null);
   const blurTarget = useRef<ComponentRef<typeof View>>(null);
   const serializedPlans = serializeWorkoutPlans(plans);
@@ -162,7 +171,7 @@ export default function AiCoachScreen() {
     setRequestError(null);
 
     try {
-      const reply = await requestAiCoachReply(
+      const response = await requestAiCoachReply(
         nextMessages
           .filter((message) => message.id !== 'welcome')
           .map(({ role, content: messageContent }) => ({ role, content: messageContent })),
@@ -172,7 +181,12 @@ export default function AiCoachScreen() {
       );
       setMessages((current) => [
         ...current,
-        { id: nextMessageId.current++, role: 'assistant', content: reply },
+        {
+          id: nextMessageId.current++,
+          role: 'assistant',
+          content: response.reply,
+          ...(response.workoutPlan ? { workoutPlan: response.workoutPlan } : {}),
+        },
       ]);
     } catch (error) {
       setRequestError(error instanceof AiCoachRequestError
@@ -182,6 +196,53 @@ export default function AiCoachScreen() {
           : 'Nie udało się uzyskać odpowiedzi. Spróbuj ponownie.');
     } finally {
       setIsGenerating(false);
+    }
+  }
+
+  async function saveSuggestedPlan(messageId: number, plan: AiCoachWorkoutPlan) {
+    if (savingPlanIds.current.has(messageId)) return;
+    const message = messages.find((item) => item.id === messageId);
+    if (message?.planSaveState === 'saved') return;
+
+    savingPlanIds.current.add(messageId);
+    setMessages((current) => current.map((item) =>
+      item.id === messageId
+        ? { ...item, planSaveState: 'saving', planSaveError: undefined }
+        : item));
+
+    try {
+      await addPlan({
+        name: plan.name,
+        focus: plan.focus,
+        duration: plan.duration,
+        exercises: plan.exercises.map((exercise) => exercise.name),
+        exerciseConfigs: plan.exercises.map((exercise) => {
+          const libraryExercise = exerciseLibrary.find((item) => item.name === exercise.name);
+          return {
+            name: exercise.name,
+            ...(libraryExercise ? { exerciseId: libraryExercise.id } : {}),
+            sets: exercise.sets.map((set) => ({
+              weight: '',
+              reps: set.reps,
+              targetRir: set.targetRir,
+            })),
+          };
+        }),
+        source: 'created',
+      });
+      setMessages((current) => current.map((item) =>
+        item.id === messageId ? { ...item, planSaveState: 'saved' } : item));
+    } catch (error) {
+      setMessages((current) => current.map((item) =>
+        item.id === messageId
+          ? {
+            ...item,
+            planSaveState: undefined,
+            planSaveError: error instanceof Error ? error.message : 'Nie udało się zapisać planu.',
+          }
+          : item));
+    } finally {
+      savingPlanIds.current.delete(messageId);
     }
   }
 
@@ -263,6 +324,7 @@ export default function AiCoachScreen() {
             {visibleMessages.map((message) => {
               const isAssistant = message.role === 'assistant';
               const content = message.content;
+              const workoutPlan = message.workoutPlan;
               return (
                 <View
                   key={message.id}
@@ -276,11 +338,26 @@ export default function AiCoachScreen() {
                       />
                     </View>
                   ) : null}
-                  <View style={[styles.bubble, isAssistant ? styles.assistantBubble : styles.userBubble]}>
-                    {isAssistant ? (
-                      <Text style={styles.senderLabel}>TRENER AI</Text>
+                  <View style={isAssistant ? styles.assistantContent : styles.userContent}>
+                    <View style={[styles.bubble, isAssistant ? styles.assistantBubble : styles.userBubble]}>
+                      {isAssistant ? (
+                        <Text style={styles.senderLabel}>TRENER AI</Text>
+                      ) : null}
+                      <FormattedMessage content={content} />
+                    </View>
+                    {isAssistant && workoutPlan ? (
+                      <AiCoachPlanCard
+                        plan={workoutPlan}
+                        isSaving={message.planSaveState === 'saving'}
+                        isSaved={message.planSaveState === 'saved'}
+                        saveError={message.planSaveError}
+                        onSave={() => {
+                          if (typeof message.id === 'number') {
+                            void saveSuggestedPlan(message.id, workoutPlan);
+                          }
+                        }}
+                      />
                     ) : null}
-                    <FormattedMessage content={content} />
                   </View>
                 </View>
               );
@@ -500,6 +577,16 @@ const styles = StyleSheet.create({
   userMessageRow: {
     justifyContent: 'flex-end',
   },
+  assistantContent: {
+    flex: 1,
+    gap: 8,
+    minWidth: 0,
+  },
+  userContent: {
+    alignItems: 'flex-end',
+    maxWidth: '84%',
+    minWidth: 0,
+  },
   assistantAvatar: {
     alignItems: 'center',
     backgroundColor: 'rgba(163,230,53,0.1)',
@@ -513,11 +600,12 @@ const styles = StyleSheet.create({
   bubble: {
     borderRadius: 21,
     borderWidth: 1,
-    maxWidth: '84%',
+    maxWidth: '100%',
     paddingHorizontal: 15,
     paddingVertical: 12,
   },
   assistantBubble: {
+    alignSelf: 'flex-start',
     backgroundColor: 'rgba(12,21,15,0.88)',
     borderColor: 'rgba(163,230,53,0.17)',
     borderBottomLeftRadius: 7,

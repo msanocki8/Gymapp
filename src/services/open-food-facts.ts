@@ -5,7 +5,7 @@
  * Wyszukiwanie: search.openfoodfacts.org (nowa wyszukiwarka OFF; stara cgi/search.pl zwraca 503 bez CORS
  * → w przeglądarce „Failed to fetch”). Jej indeks rzadko ma wartości odżywcze, więc dla trafień bez kcal
  * dociągamy je z API produktu (/api/v2/product/{kod}, limit ~100/min) – najwyżej MAX_DETAILS na zapytanie.
- * Ekran szuka po 900 ms ciszy / Enter, a wyniki trzyma w pamięci.
+ * Ekran szuka po 650 ms ciszy (Enter przyspiesza zapytanie), a wyniki trzyma w pamięci.
  */
 
 import type { Per100 } from '@/lib/nutrition';

@@ -111,7 +111,7 @@ export default function DietAddScreen() {
   const [recent, setRecent] = useState<FoodItem[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [offRequest, setOffRequest] = useState(0);
+  const [immediateSearchRequest, setImmediateSearchRequest] = useState(0);
 
   const [food, setFood] = useState<FoodItem | null>(null);
   const [gramsText, setGramsText] = useState('100');
@@ -153,7 +153,7 @@ export default function DietAddScreen() {
       .catch((reason: unknown) => console.warn('Nie udało się wczytać ostatnio jedzonych produktów.', reason));
   }, [userId]);
 
-  // Saved foods search as the user types; remote name searches run only on explicit submit.
+  // Saved foods and Open Food Facts are both searched as the user types.
   useEffect(() => {
     const text = query.trim();
     abort.current?.abort();
@@ -172,9 +172,9 @@ export default function DietAddScreen() {
         });
     }, 300);
 
-    const shouldSearchOff = isBarcode(text) || offRequest > 0;
+    const shouldSearchOff = isBarcode(text) || text.length >= 3 || immediateSearchRequest > 0;
     const offTimer = shouldSearchOff ? setTimeout(async () => {
-      setSearching(true);
+      if (!controller.signal.aborted) setSearching(true);
       try {
         if (isBarcode(text)) {
           const found = (await findByBarcode(userId, text)) ?? (await fetchOffProduct(text, controller.signal));
@@ -191,14 +191,14 @@ export default function DietAddScreen() {
       } finally {
         if (!controller.signal.aborted) setSearching(false);
       }
-    }, offRequest ? 0 : 900) : null;
+    }, immediateSearchRequest ? 0 : 650) : null;
 
     return () => {
       clearTimeout(savedTimer);
       if (offTimer) clearTimeout(offTimer);
       controller.abort();
     };
-  }, [query, userId, offRequest]);
+  }, [query, userId, immediateSearchRequest]);
 
   const results = useMemo(() => {
     if (!userId || query.trim().length < 2) return [];
@@ -371,18 +371,18 @@ export default function DietAddScreen() {
                 value={query}
                 onChangeText={(text) => {
                   setSearchError(null);
-                  setOffRequest(0);
-                  setSearching(false);
-                  if (text.trim().length < 2) {
-                    setSaved([]);
-                    setOnline([]);
-                    setSearching(false);
-                  }
+                  setImmediateSearchRequest(0);
+                  setSearching(Boolean(userId && (text.trim().length >= 3 || isBarcode(text))));
+                  setSaved([]);
+                  setOnline([]);
                   setQuery(text);
                 }}
                 onSubmitEditing={() => {
                   setSearchError(null);
-                  setOffRequest((value) => value + 1);
+                  if (query.trim().length >= 3 || isBarcode(query)) {
+                    setSearching(Boolean(userId));
+                    setImmediateSearchRequest((value) => value + 1);
+                  }
                 }}
                 returnKeyType="search"
                 placeholder="Nazwa produktu lub kod kreskowy"
@@ -392,19 +392,9 @@ export default function DietAddScreen() {
               />
               {isSearching ? <ActivityIndicator color="#A3E635" size="small" /> : null}
             </View>
-            <Text style={dietUi.muted}>Wyszukujemy Twoje zapisane produkty. Open Food Facts sprawdzisz przez Enter lub przycisk. Kod kreskowy wpisz cyframi (8–14).</Text>
-            {query.trim().length >= 3 ? (
-              <Pressable
-                accessibilityRole="button"
-                disabled={isSearching}
-                onPress={() => {
-                  setSearchError(null);
-                  setOffRequest((value) => value + 1);
-                }}
-                style={({ pressed }) => [styles.searchAction, pressed && styles.pressed]}>
-                <Text style={styles.searchActionText}>{isSearching ? 'Szukam w Open Food Facts…' : 'Szukaj w Open Food Facts'}</Text>
-              </Pressable>
-            ) : null}
+            <Text style={dietUi.muted}>
+              Wpisz co najmniej 3 znaki, aby automatycznie wyszukać Open Food Facts. Enter przyspiesza wyszukiwanie; kod kreskowy wpisz cyframi (8–14).
+            </Text>
 
             {searchError ? <Text style={dietUi.error}>{searchError}</Text> : null}
 

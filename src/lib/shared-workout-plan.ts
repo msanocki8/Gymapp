@@ -30,7 +30,17 @@ function parseExerciseConfigs(value: Json): WorkoutExerciseConfig[] | null {
     const sets: WorkoutExerciseConfig['sets'] = [];
     for (const set of item.sets) {
       if (!isJsonObject(set) || typeof set.weight !== 'string' || typeof set.reps !== 'string') return null;
-      sets.push({ weight: set.weight, reps: set.reps });
+      if (
+        set.targetRir !== undefined
+        && (typeof set.targetRir !== 'number' || !Number.isInteger(set.targetRir) || set.targetRir < 0 || set.targetRir > 5)
+      ) {
+        return null;
+      }
+      sets.push({
+        weight: set.weight,
+        reps: set.reps,
+        ...(typeof set.targetRir === 'number' ? { targetRir: set.targetRir } : {}),
+      });
     }
     if (item.exerciseId !== undefined && item.exerciseId !== null && typeof item.exerciseId !== 'string') return null;
     configs.push({

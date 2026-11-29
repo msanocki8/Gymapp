@@ -52,7 +52,7 @@ function PlanCard({
     ? plan.exerciseConfigs.slice(0, 2).map((exercise) => ({
         name: exercise.name,
         details: exercise.sets.length
-          ? `${exercise.sets.length} × ${exercise.sets[0]?.reps || '—'}`
+        ? `${exercise.sets.length} × ${exercise.sets[0]?.reps || '—'}${exercise.sets[0]?.targetRir !== undefined ? ` · RIR ${exercise.sets[0].targetRir}` : ''}`
           : null,
       }))
     : plan.exercises.slice(0, 2).map((name) => ({ name, details: null }));

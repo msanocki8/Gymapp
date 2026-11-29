@@ -1,3 +1,4 @@
+import { parseAiCoachWorkoutPlan, type AiCoachReply } from '@/lib/ai-coach-plan';
 import type { WorkoutPlan } from '@/hooks/use-gym-app';
 import { getAiCoachApiKey } from '@/services/ai-coach-key-storage';
 import { Platform } from 'react-native';
@@ -12,7 +13,7 @@ export type AiCoachPlanContext = {
   focus: string;
   exercises: {
     name: string;
-    sets: { reps: string; weight?: string }[];
+    sets: { reps: string; weight?: string; targetRir?: number }[];
   }[];
 };
 
@@ -29,6 +30,7 @@ export function serializeWorkoutPlans(plans: WorkoutPlan[]): AiCoachPlanContext[
         sets: config?.sets.map((set) => ({
           reps: set.reps,
           ...(set.weight.trim() ? { weight: set.weight } : {}),
+          ...(set.targetRir !== undefined ? { targetRir: set.targetRir } : {}),
         })) ?? [],
       };
     }),
@@ -40,7 +42,7 @@ export async function requestAiCoachReply(
   plans: AiCoachPlanContext[],
   accessToken: string | null,
   userId: string | null,
-): Promise<string> {
+): Promise<AiCoachReply> {
   if (!accessToken) throw new AiCoachRequestError('Zaloguj się ponownie, aby porozmawiać z Trenerem AI.');
 
   let apiKeyOverride: string | null;
@@ -72,7 +74,11 @@ export async function requestAiCoachReply(
     throw new AiCoachRequestError('Nie można połączyć się z Trenerem AI. Sprawdź połączenie z internetem i spróbuj ponownie.');
   }
 
-  const result = await response.json().catch(() => null) as { reply?: unknown; error?: unknown } | null;
+  const result = await response.json().catch(() => null) as {
+    reply?: unknown;
+    workoutPlan?: unknown;
+    error?: unknown;
+  } | null;
   if (!response.ok) {
     const serverMessage = typeof result?.error === 'string' ? result.error : null;
     if (response.status === 401) {
@@ -94,5 +100,10 @@ export async function requestAiCoachReply(
     throw new AiCoachRequestError('Trener AI zwrócił pustą odpowiedź. Spróbuj zadać pytanie ponownie.');
   }
 
-  return result.reply;
+  if (result.workoutPlan === undefined) return { reply: result.reply.trim() };
+  const workoutPlan = parseAiCoachWorkoutPlan(result.workoutPlan);
+  if (!workoutPlan) {
+    throw new AiCoachRequestError('Trener AI zwrócił plan w nieprawidłowym formacie. Spróbuj ponownie.');
+  }
+  return { reply: result.reply.trim(), workoutPlan };
 }

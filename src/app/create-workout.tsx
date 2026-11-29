@@ -96,6 +96,7 @@ function CreateWorkoutForm({ existingPlan }: { existingPlan?: WorkoutPlan }) {
           weight: set.weight,
           reps: set.reps,
           previous: set.previous && set.previous !== '—' ? set.previous : getPreviousPerformance(config.name, index),
+          ...(set.targetRir !== undefined ? { targetRir: set.targetRir } : {}),
         }))
         : createSets(1),
     };
@@ -145,6 +146,9 @@ function CreateWorkoutForm({ existingPlan }: { existingPlan?: WorkoutPlan }) {
             weight: exercise.sets[exercise.sets.length - 1]?.weight ?? '',
             reps: exercise.sets[exercise.sets.length - 1]?.reps ?? '',
             previous: getPreviousPerformance(exercise.name, exercise.sets.length),
+            ...(exercise.sets[exercise.sets.length - 1]?.targetRir !== undefined
+              ? { targetRir: exercise.sets[exercise.sets.length - 1].targetRir }
+              : {}),
           }],
         }
         : exercise));

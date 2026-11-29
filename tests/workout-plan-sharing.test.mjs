@@ -35,13 +35,13 @@ test('shared plan parser retains planned set details but drops other fields', ()
 		exercise_configs: [{
 			name: 'Wyciskanie',
 			exerciseId: null,
-			sets: [{ weight: '40', reps: '8', previous: '60 x 5' }],
+			sets: [{ weight: '40', reps: '8', previous: '60 x 5', targetRir: 2 }],
 		}],
 	});
 
 	assert.deepEqual(plan?.exerciseConfigs, [{
 		name: 'Wyciskanie',
-		sets: [{ weight: '40', reps: '8' }],
+		sets: [{ weight: '40', reps: '8', targetRir: 2 }],
 	}]);
 });
 

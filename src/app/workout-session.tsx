@@ -149,7 +149,9 @@ function isSessionDraft(value: unknown): value is SessionDraft {
       && exercise.sets.every((set) =>
         typeof set.weight === 'string'
         && typeof set.reps === 'string'
-        && (set.previous === undefined || typeof set.previous === 'string')))
+        && (set.previous === undefined || typeof set.previous === 'string')
+        && (set.targetRir === undefined
+          || (typeof set.targetRir === 'number' && Number.isInteger(set.targetRir) && set.targetRir >= 0 && set.targetRir <= 5))))
     && Array.isArray(draft.setStatuses)
     && draft.setStatuses.every((statuses) =>
       Array.isArray(statuses)
