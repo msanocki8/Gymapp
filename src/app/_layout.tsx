@@ -68,6 +68,7 @@ function AppNavigator() {
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: '#050706' },
+        orientation: 'portrait',
       }}>
       <Stack.Screen name="(auth)" />
       <Stack.Screen
@@ -81,6 +82,7 @@ function AppNavigator() {
       <Stack.Screen name="workout-flow" />
       <Stack.Screen name="create-workout" />
       <Stack.Screen name="workout-session" />
+      <Stack.Screen name="timer" options={{ orientation: 'default' }} />
       <Stack.Screen name="ai-coach" />
       <Stack.Screen name="share/[token]" />
       <Stack.Screen name="diet-add" />

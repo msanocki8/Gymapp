@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  formatIntervalTimerClock,
+  getIntervalTimerSnapshot,
+  parseIntervalTimerConfig,
+} from '../src/lib/interval-timer.ts';
+
+const validInput = {
+  discipline: 'Boks',
+  rounds: '2',
+  roundMinutes: '00',
+  roundSeconds: '10',
+  breakMinutes: '00',
+  breakSeconds: '02',
+};
+
+test('timer config accepts valid round and rest durations', () => {
+  assert.deepEqual(parseIntervalTimerConfig(validInput), {
+    discipline: 'Boks',
+    rounds: 2,
+    roundSeconds: 10,
+    breakSeconds: 2,
+  });
+});
+
+test('timer config rejects invalid round counts and durations', () => {
+  assert.equal(parseIntervalTimerConfig({ ...validInput, rounds: '31' }), null);
+  assert.equal(parseIntervalTimerConfig({ ...validInput, roundSeconds: '09' }), null);
+  assert.equal(parseIntervalTimerConfig({ ...validInput, breakSeconds: '60' }), null);
+  assert.equal(parseIntervalTimerConfig({ ...validInput, discipline: 'Unknown' }), null);
+});
+
+test('timer snapshot advances through work, rest, and completion at deadlines', () => {
+  const config = parseIntervalTimerConfig(validInput);
+  assert.ok(config);
+  const startedAt = 10_000;
+
+  assert.deepEqual(getIntervalTimerSnapshot(config, startedAt, startedAt), {
+    phase: 'round',
+    round: 1,
+    remainingSeconds: 10,
+  });
+  assert.deepEqual(getIntervalTimerSnapshot(config, startedAt, startedAt + 10_000), {
+    phase: 'rest',
+    round: 1,
+    remainingSeconds: 2,
+  });
+  assert.deepEqual(getIntervalTimerSnapshot(config, startedAt, startedAt + 12_000), {
+    phase: 'round',
+    round: 2,
+    remainingSeconds: 10,
+  });
+  assert.deepEqual(getIntervalTimerSnapshot(config, startedAt, startedAt + 22_000), {
+    phase: 'complete',
+    round: 2,
+    remainingSeconds: 0,
+  });
+});
+
+test('timer catches up after sleep and handles zero-length breaks', () => {
+  const config = parseIntervalTimerConfig({ ...validInput, breakSeconds: '00' });
+  assert.ok(config);
+  const startedAt = 5_000;
+
+  assert.deepEqual(getIntervalTimerSnapshot(config, startedAt, startedAt + 10_000), {
+    phase: 'round',
+    round: 2,
+    remainingSeconds: 10,
+  });
+  assert.deepEqual(getIntervalTimerSnapshot(config, startedAt, startedAt + 25_000), {
+    phase: 'complete',
+    round: 2,
+    remainingSeconds: 0,
+  });
+});
+
+test('timer clock formatting stays non-negative and zero-padded', () => {
+  assert.equal(formatIntervalTimerClock(65), '01:05');
+  assert.equal(formatIntervalTimerClock(-5), '00:00');
+});

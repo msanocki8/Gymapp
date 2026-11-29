@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent, ViewStyle } from 'react-native';
 import { useEffect, useMemo, useState } from 'react';
 import type { PropsWithChildren } from 'react';
@@ -18,6 +18,7 @@ import Animated, {
 import { SymbolView } from 'expo-symbols';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FilledPlayIcon } from '@/components/filled-play-icon';
 
 import { APP_BOTTOM_BAR_CONTENT_HEIGHT, AppBottomBar } from '@/components/app-bottom-bar';
 import { AppSidePanel } from '@/components/app-side-panel';
@@ -209,7 +210,7 @@ function PlanRow({
             onPress={onStart}
             style={({ pressed }) => [styles.playButton, startGlow, pressed && styles.pressed]}>
             <LinearGradient colors={['#22C55E', '#A3E635']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.playFill}>
-              <SymbolView name={{ ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' }} size={17} tintColor="#06210D" />
+              <FilledPlayIcon size={17} color="#06210D" />
             </LinearGradient>
           </Pressable>
           <Pressable
@@ -281,6 +282,7 @@ export function WorkoutFlow() {
   const { weeklyWorkoutGoal } = useAuth();
   const insets = useSafeAreaInsets();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isWorkoutModePickerOpen, setIsWorkoutModePickerOpen] = useState(false);
   const [openPlanMenuId, setOpenPlanMenuId] = useState<string | null>(null);
   const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -312,6 +314,10 @@ export function WorkoutFlow() {
   };
   const startPlan = (plan: WorkoutPlan) => {
     router.push({ pathname: '/workout-session', params: { planId: plan.id } });
+  };
+  const startQuickGymWorkout = () => {
+    setIsWorkoutModePickerOpen(false);
+    router.push({ pathname: '/workout-session', params: { quick: '1' } });
   };
 
   const today = new Date();
@@ -407,8 +413,8 @@ export function WorkoutFlow() {
             {!plansLoading && !plansError ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Szybki start: nowy trening"
-                onPress={() => router.push({ pathname: '/workout-session', params: { quick: '1' } })}
+                accessibilityLabel="Szybki start: wybierz tryb treningu"
+                onPress={() => setIsWorkoutModePickerOpen(true)}
                 style={({ pressed }) => pressed && styles.pressed}>
                 <OrbitCard contentStyle={styles.quickCard}>
                   <LinearGradient colors={['#22C55E', '#A3E635']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.quickIcon, startGlow]}>
@@ -417,7 +423,7 @@ export function WorkoutFlow() {
                   <View style={styles.quickCopy}>
                     <Text style={styles.quickTitle}>Szybki start</Text>
                     <Text numberOfLines={1} style={styles.quickSubtitle}>
-                      Nowy trening bez planu
+                      Wybierz tryb aktywności
                     </Text>
                   </View>
                   <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={14} tintColor="#A3E635" />
@@ -453,7 +459,7 @@ export function WorkoutFlow() {
                     start={{ x: 0, y: 0.5 }}
                     end={{ x: 1, y: 0.5 }}
                     style={styles.startButton}>
-                    <SymbolView name={{ ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' }} size={16} tintColor="#04210F" />
+                    <FilledPlayIcon size={16} color="#04210F" />
                     <Text style={styles.startText}>Rozpocznij</Text>
                   </LinearGradient>
                 </Pressable>
@@ -556,6 +562,104 @@ export function WorkoutFlow() {
         plansLoading={plansLoading}
         plansError={plansError}
       />
+      <Modal
+        visible={isWorkoutModePickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsWorkoutModePickerOpen(false)}
+        statusBarTranslucent>
+        <View style={styles.modePickerOverlay}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Zamknij wybór trybu treningu"
+            onPress={() => setIsWorkoutModePickerOpen(false)}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            accessibilityViewIsModal
+            style={[
+              styles.modePickerSheet,
+              { paddingBottom: Math.max(insets.bottom, 18) },
+            ]}>
+            <View style={styles.modePickerHeader}>
+              <View style={styles.modePickerHeading}>
+                <Text style={styles.modePickerEyebrow}>SZYBKI START</Text>
+                <Text style={styles.modePickerTitle}>Wybierz tryb</Text>
+                <Text style={styles.modePickerSubtitle}>Jak chcesz dziś potrenować?</Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Zamknij wybór trybu treningu"
+                onPress={() => setIsWorkoutModePickerOpen(false)}
+                style={({ pressed }) => [styles.modePickerClose, pressed && styles.pressed]}>
+                <SymbolView name={{ ios: 'xmark', android: 'close', web: 'close' }} size={15} tintColor="#E8F0E7" />
+              </Pressable>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Siłownia"
+              accessibilityHint="Otwiera wybór ćwiczeń do szybkiego treningu siłowego"
+              onPress={startQuickGymWorkout}
+              style={({ pressed }) => [styles.modeOption, styles.modeOptionActive, pressed && styles.pressed]}>
+              <View style={[styles.modeOptionIcon, styles.modeOptionIconActive]}>
+                <SymbolView
+                  name={{ ios: 'dumbbell.fill', android: 'fitness_center', web: 'fitness_center' }}
+                  size={20}
+                  tintColor="#A3E635"
+                />
+              </View>
+              <View style={styles.modeOptionCopy}>
+                <Text style={styles.modeOptionTitle}>Siłownia</Text>
+                <Text style={styles.modeOptionDescription}>Wybierz ćwiczenia i rozpocznij trening siłowy.</Text>
+              </View>
+              <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={15} tintColor="#A3E635" />
+            </Pressable>
+
+            <View
+              accessible
+              accessibilityLabel="Spacer lub rower. Tryb dostępny wkrótce."
+              accessibilityState={{ disabled: true }}
+              style={[styles.modeOption, styles.modeOptionDisabled]}>
+              <View style={styles.modeOptionIcon}>
+                <SymbolView
+                  name={{ ios: 'bicycle', android: 'directions_bike', web: 'directions_bike' }}
+                  size={20}
+                  tintColor="#93A094"
+                />
+              </View>
+              <View style={styles.modeOptionCopy}>
+                <Text style={styles.modeOptionTitle}>Spacer / Rower</Text>
+                <Text style={styles.modeOptionDescription}>Lekka aktywność cardio — wkrótce.</Text>
+              </View>
+              <Text style={styles.modeOptionBadge}>WKRÓTCE</Text>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Sporty z timerem i sporty walki"
+              accessibilityHint="Otwiera konfigurację timera interwałowego"
+              onPress={() => {
+                setIsWorkoutModePickerOpen(false);
+                router.push('/timer/setup');
+              }}
+              style={({ pressed }) => [styles.modeOption, styles.modeOptionActive, pressed && styles.pressed]}>
+              <View style={[styles.modeOptionIcon, styles.modeOptionIconActive]}>
+                <SymbolView
+                  name={{ ios: 'timer', android: 'sports_martial_arts', web: 'sports_martial_arts' }}
+                  size={20}
+                  tintColor="#A3E635"
+                />
+              </View>
+              <View style={styles.modeOptionCopy}>
+                <Text style={styles.modeOptionTitle}>Sporty z timerem / walki</Text>
+                <Text style={styles.modeOptionDescription}>Skonfiguruj rundy, czas pracy i przerwy.</Text>
+              </View>
+              <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={15} tintColor="#A3E635" />
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </WorkoutScreen>
   );
 }
@@ -726,6 +830,115 @@ const styles = StyleSheet.create({
   quickSubtitle: {
     color: '#8A948C',
     fontSize: 12.5,
+  },
+  modePickerOverlay: {
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    flex: 1,
+    justifyContent: 'flex-end',
+    paddingHorizontal: 12,
+  },
+  modePickerSheet: {
+    alignSelf: 'center',
+    backgroundColor: '#0B0F0C',
+    borderColor: 'rgba(163,230,53,0.3)',
+    borderRadius: 26,
+    borderWidth: 1,
+    gap: 11,
+    maxWidth: 560,
+    paddingHorizontal: 18,
+    paddingTop: 20,
+    width: '100%',
+  },
+  modePickerHeader: {
+    alignItems: 'flex-start',
+    flexDirection: 'row',
+    gap: 12,
+    justifyContent: 'space-between',
+    marginBottom: 3,
+  },
+  modePickerHeading: {
+    flex: 1,
+    gap: 3,
+    minWidth: 0,
+  },
+  modePickerEyebrow: {
+    color: '#A3E635',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1.4,
+  },
+  modePickerTitle: {
+    color: workoutColors.text,
+    fontSize: 22,
+    fontWeight: '900',
+  },
+  modePickerSubtitle: {
+    color: '#8A948C',
+    fontSize: 12,
+  },
+  modePickerClose: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 18,
+    borderWidth: 1,
+    height: 36,
+    justifyContent: 'center',
+    width: 36,
+  },
+  modeOption: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.025)',
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 18,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 12,
+    minHeight: 76,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  modeOptionActive: {
+    backgroundColor: 'rgba(163,230,53,0.07)',
+    borderColor: 'rgba(163,230,53,0.35)',
+  },
+  modeOptionDisabled: {
+    opacity: 0.7,
+  },
+  modeOptionIcon: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 15,
+    borderWidth: 1,
+    height: 44,
+    justifyContent: 'center',
+    width: 44,
+  },
+  modeOptionIconActive: {
+    backgroundColor: 'rgba(163,230,53,0.1)',
+    borderColor: 'rgba(163,230,53,0.2)',
+  },
+  modeOptionCopy: {
+    flex: 1,
+    gap: 3,
+    minWidth: 0,
+  },
+  modeOptionTitle: {
+    color: workoutColors.text,
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  modeOptionDescription: {
+    color: '#9AA69F',
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  modeOptionBadge: {
+    color: '#A3E635',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.6,
   },
   proposedCard: {
     borderColor: 'rgba(163,230,53,0.22)',
