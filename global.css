@@ -42,11 +42,7 @@ body {
   position: fixed;
   right: 0;
   top: 0;
-  /* iOS w trybie PWA (black-translucent) liczy 100% bez paska stanu – na dole zostawał czarny pas.
-     --app-height ustawia src/lib/web-safe-area.tsx (pełna wysokość ekranu); 100lvh/100vh to zapas. */
-  height: 100vh;
-  height: 100lvh;
-  height: var(--app-height, 100lvh);
+  height: 100dvh;
 }
 
 html body .ai-coach-viewport {
