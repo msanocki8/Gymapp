@@ -2,9 +2,33 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import Svg, { Circle, Path } from 'react-native-svg';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import {
+  AddIcon,
+  AddModeBar,
+  AddOwnProductButton,
+  AddPrimaryButton,
+  BarcodeGlyph,
+  DescribeInput,
+  FlowStrip,
+  FoodList,
+  FoodListRow,
+  HintChips,
+  ManualCodeField,
+  MutedNote,
+  OrDivider,
+  PhotoSourceTiles,
+  PillButton,
+  PrivacyNote,
+  SearchField,
+  SectionEyebrow,
+  ShutterBar,
+  SourceFooter,
+  StepHeader,
+  Viewfinder,
+  ViewfinderPrompt,
+} from '@/components/diet/add-ui';
 import { Chip, DietField, DietHeader, dietUi } from '@/components/diet/diet-ui';
 import { formatKcal } from '@/components/diet/diet-summary-card';
 import { ObsidianCard } from '@/components/obsidian-card';
@@ -62,33 +86,6 @@ function getScannedBarcode(value: string) {
   return text.match(/(?:^|\/)(\d{8,14})(?:\.json)?(?:\/|[?#]|$)/)?.[1] ?? null;
 }
 
-function SearchIcon() {
-  return (
-    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-      <Circle cx={11} cy={11} r={6.5} stroke="#8A948C" strokeWidth={2} />
-      <Path d="M16 16l4.5 4.5" stroke="#8A948C" strokeWidth={2} strokeLinecap="round" />
-    </Svg>
-  );
-}
-
-function FoodRow({ food, onPress }: { food: FoodItem; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.foodRow, pressed && styles.pressed]}>
-      <View style={styles.foodText}>
-        <Text style={styles.foodName} numberOfLines={1}>{food.name}</Text>
-        <Text style={styles.foodMeta} numberOfLines={1}>
-          {[food.brand, food.source === 'custom' ? 'własny' : null].filter(Boolean).join(' · ') || 'Open Food Facts'}
-          {` · B ${round1(food.protein)} · W ${round1(food.carbs)} · T ${round1(food.fat)}`}
-        </Text>
-      </View>
-      <View style={styles.foodKcal}>
-        <Text style={styles.foodKcalValue}>{food.kcal}</Text>
-        <Text style={styles.foodKcalUnit}>kcal/100 g</Text>
-      </View>
-    </Pressable>
-  );
-}
-
 export default function DietAddScreen() {
   const router = useRouter();
   const { user, session } = useAuth();
@@ -108,7 +105,10 @@ export default function DietAddScreen() {
   const [query, setQuery] = useState('');
   const [saved, setSaved] = useState<FoodItem[]>([]);
   const [online, setOnline] = useState<FoodItem[]>([]);
-  const [recent, setRecent] = useState<FoodItem[]>([]);
+  const [recent, setRecent] = useState<(FoodItem & { lastGrams: number | null })[]>([]);
+  const [quickAddFeedback, setQuickAddFeedback] = useState<string | null>(null);
+  const [quickAddError, setQuickAddError] = useState<string | null>(null);
+  const [quickAdding, setQuickAdding] = useState(false);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [immediateSearchRequest, setImmediateSearchRequest] = useState(0);
@@ -129,6 +129,7 @@ export default function DietAddScreen() {
   const [visionDescription, setVisionDescription] = useState('');
   const abort = useRef<AbortController | null>(null);
   const barcodeLock = useRef(false);
+  const quickAddTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Ostatnio jedzone – wartości na 100 g odtwarzamy z zapisanego wpisu.
   useEffect(() => {
@@ -148,10 +149,15 @@ export default function DietAddScreen() {
             protein: round1(entry.protein * factor),
             carbs: round1(entry.carbs * factor),
             fat: round1(entry.fat * factor),
+            lastGrams: entry.grams > 0 ? entry.grams : null,
           };
         })))
       .catch((reason: unknown) => console.warn('Nie udało się wczytać ostatnio jedzonych produktów.', reason));
   }, [userId]);
+
+  useEffect(() => () => {
+    if (quickAddTimer.current) clearTimeout(quickAddTimer.current);
+  }, []);
 
   // Saved foods and Open Food Facts are both searched as the user types.
   useEffect(() => {
@@ -217,6 +223,42 @@ export default function DietAddScreen() {
     setMode('amount');
   };
 
+  const selectAddMode = (selected: 'search' | 'scan' | 'photo' | 'describe') => {
+    const routeMode = selected === 'scan'
+      ? 'barcode'
+      : selected === 'photo'
+        ? 'vision'
+        : selected === 'describe'
+          ? 'vision-detailed'
+          : 'search';
+    const nextMode: AddMode = routeMode === 'barcode'
+      ? 'barcode'
+      : routeMode === 'vision'
+        ? 'vision'
+        : routeMode === 'vision-detailed'
+          ? 'vision-detailed'
+          : 'search';
+    setMode(nextMode);
+    router.replace({ pathname: '/diet-add', params: { meal, date: dateKey, mode: routeMode } });
+  };
+
+  const quickAddRecent = async (item: FoodItem, grams: number) => {
+    if (!userId || quickAdding) return;
+    setQuickAdding(true);
+    setQuickAddError(null);
+    setQuickAddFeedback(null);
+    try {
+      await addFoodToDay(userId, { dateKey, meal, food: item, grams });
+      setQuickAddFeedback(`Dodano ${item.name} · ${grams} g`);
+      if (quickAddTimer.current) clearTimeout(quickAddTimer.current);
+      quickAddTimer.current = setTimeout(() => setQuickAddFeedback(null), 2200);
+    } catch (reason) {
+      setQuickAddError(errorText(reason, 'Nie udało się szybko dodać produktu.'));
+    } finally {
+      setQuickAdding(false);
+    }
+  };
+
   const handleBarcode = async (value: string) => {
     const barcode = getScannedBarcode(value);
     if (barcodeLock.current || !barcode) {
@@ -233,12 +275,14 @@ export default function DietAddScreen() {
       pick(found);
     } catch (reason) {
       setScanError(errorText(reason, 'Nie udało się odczytać produktu.'));
+      barcodeLock.current = false;
     } finally {
       setScanBusy(false);
     }
   };
 
   const chooseMealPhoto = async (source: 'camera' | 'library') => {
+    if (analyzingPhoto) return;
     setVisionError(null);
     try {
       if (source === 'camera' && Platform.OS !== 'web') {
@@ -364,201 +408,186 @@ export default function DietAddScreen() {
         {mode === 'search' ? (
           <>
             <DietHeader eyebrow={`DODAJ DO: ${mealLabel.toUpperCase()}`} title="Znajdź produkt" />
-            <View style={styles.search}>
-              <SearchIcon />
-              <TextInput
-                autoFocus
-                value={query}
-                onChangeText={(text) => {
-                  setSearchError(null);
-                  setImmediateSearchRequest(0);
-                  setSearching(Boolean(userId && (text.trim().length >= 3 || isBarcode(text))));
-                  setSaved([]);
-                  setOnline([]);
-                  setQuery(text);
-                }}
-                onSubmitEditing={() => {
-                  setSearchError(null);
-                  if (query.trim().length >= 3 || isBarcode(query)) {
-                    setSearching(Boolean(userId));
-                    setImmediateSearchRequest((value) => value + 1);
-                  }
-                }}
-                returnKeyType="search"
-                placeholder="Nazwa produktu lub kod kreskowy"
-                placeholderTextColor="#5F6962"
-                selectionColor="#A3E635"
-                style={styles.searchInput}
-              />
-              {isSearching ? <ActivityIndicator color="#A3E635" size="small" /> : null}
-            </View>
-            <Text style={dietUi.muted}>
-              Wpisz co najmniej 3 znaki, aby automatycznie wyszukać Open Food Facts. Enter przyspiesza wyszukiwanie; kod kreskowy wpisz cyframi (8–14).
-            </Text>
+            <AddModeBar active="search" onSelect={selectAddMode} />
+            <SearchField
+              value={query}
+              onChangeText={(text) => {
+                setSearchError(null);
+                setImmediateSearchRequest(0);
+                setSearching(Boolean(userId && (text.trim().length >= 3 || isBarcode(text))));
+                setSaved([]);
+                setOnline([]);
+                setQuery(text);
+              }}
+              onSubmit={() => {
+                setSearchError(null);
+                if (query.trim().length >= 3 || isBarcode(query)) {
+                  setSearching(Boolean(userId));
+                  setImmediateSearchRequest((value) => value + 1);
+                }
+              }}
+              onScan={() => selectAddMode('scan')}
+              loading={isSearching}
+              autoFocus
+            />
+            <HintChips items={['min. 3 znaki', 'Enter = szukaj od razu', 'kod: 8–14 cyfr']} />
 
             {searchError ? <Text style={dietUi.error}>{searchError}</Text> : null}
-
-            {query.trim().length >= 2 ? (
-              <ObsidianCard contentStyle={styles.list}>
-                {results.length ? (
-                  results.map((item) => <FoodRow key={`${item.source}:${item.id}`} food={item} onPress={() => pick(item)} />)
-                ) : (
-                  <Text style={[dietUi.muted, styles.emptyList]}>{isSearching ? 'Szukam…' : 'Brak wyników.'}</Text>
-                )}
-              </ObsidianCard>
-            ) : recent.length ? (
-              <>
-                <Text style={dietUi.sectionEyebrow}>OSTATNIO JEDZONE</Text>
-                <ObsidianCard contentStyle={styles.list}>
-                  {recent.map((item) => <FoodRow key={`${item.source}:${item.id}`} food={item} onPress={() => pick(item)} />)}
-                </ObsidianCard>
-              </>
-            ) : null}
-
-            <Pressable
-              accessibilityRole="button"
+            <SectionEyebrow>{query.trim() ? 'WYNIKI' : 'OSTATNIO JEDZONE'}</SectionEyebrow>
+            <FoodList>
+              {query.trim() ? (
+                results.length ? results.map((item, index) => (
+                  <FoodListRow
+                    key={`${item.source}:${item.id}`}
+                    name={item.name}
+                    source={item.source}
+                    protein={item.protein}
+                    carbs={item.carbs}
+                    fat={item.fat}
+                    kcalPer100={item.kcal}
+                    onPress={() => pick(item)}
+                    last={index === results.length - 1}
+                  />
+                )) : (
+                  <MutedNote center>{isSearching ? 'Szukam…' : query.trim().length < 2 ? 'Wpisz co najmniej 2 znaki.' : 'Brak wyników.'}</MutedNote>
+                )
+              ) : recent.length ? recent.map((item, index) => {
+                const lastGrams = item.lastGrams;
+                return (
+                  <FoodListRow
+                    key={`${item.source}:${item.id}`}
+                    name={item.name}
+                    source={item.source}
+                    protein={item.protein}
+                    carbs={item.carbs}
+                    fat={item.fat}
+                    kcalPer100={item.kcal}
+                    onPress={() => pick(item)}
+                    onQuickAdd={lastGrams === null ? undefined : () => { void quickAddRecent(item, lastGrams); }}
+                    last={index === recent.length - 1}
+                  />
+                );
+              }) : <MutedNote center>Brak ostatnio dodanych produktów.</MutedNote>}
+            </FoodList>
+            {quickAddFeedback ? <MutedNote center>{quickAddFeedback}</MutedNote> : null}
+            {quickAddError ? <Text style={dietUi.error}>{quickAddError}</Text> : null}
+            <AddOwnProductButton
               onPress={() => {
                 setCustom((current) => ({ ...current, name: isBarcode(query) ? '' : query.trim(), barcode: isBarcode(query) ? query.trim() : '' }));
                 setSaveError(null);
                 setMode('custom');
               }}
-              style={({ pressed }) => [styles.customButton, pressed && styles.pressed]}>
-              <Text style={styles.customButtonText}>+ Dodaj własny produkt</Text>
-              <Text style={dietUi.muted}>np. domowy obiad – podajesz wartości na 100 g</Text>
-            </Pressable>
-            <Text style={dietUi.muted}>Dane produktów: Open Food Facts (ODbL)</Text>
+            />
+            <SourceFooter />
           </>
         ) : null}
 
         {mode === 'barcode' ? (
           <>
             <DietHeader eyebrow={`DODAJ DO: ${mealLabel.toUpperCase()}`} title="Skanuj kod produktu" />
-            {cameraPermission?.granted ? (
-              <View style={styles.cameraFrame}>
+            <AddModeBar active="scan" onSelect={selectAddMode} />
+            <Viewfinder height={300} laser>
+              {cameraPermission?.granted ? (
                 <CameraView
-                  style={styles.camera}
+                  style={StyleSheet.absoluteFill}
                   facing="back"
                   barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'qr'] }}
                   onBarcodeScanned={scanBusy ? undefined : (result) => { void handleBarcode(result.data); }}
                   onMountError={(event) => setScanError(event.message)}
                 />
-                <View pointerEvents="none" style={styles.scanGuide} />
-              </View>
-            ) : cameraPermission ? (
-              <ObsidianCard contentStyle={styles.amountCard}>
-                <Text style={dietUi.muted}>Zezwól na dostęp do aparatu, aby skanować kody kreskowe.</Text>
-                <WorkoutButton label="Włącz aparat" onPress={() => { void requestCameraPermission(); }} />
-              </ObsidianCard>
-            ) : (
-              <View style={styles.loading}>
-                <ActivityIndicator color="#A3E635" />
-              </View>
-            )}
-            <Text style={dietUi.muted}>Ustaw kod QR lub kreskowy produktu w ramce. Możesz też wpisać kod ręcznie.</Text>
-            <View style={styles.search}>
-              <TextInput
-                value={manualBarcode}
-                onChangeText={(text) => setManualBarcode(text.replace(/\D/g, '').slice(0, 14))}
-                placeholder="Kod kreskowy (8–14 cyfr)"
-                placeholderTextColor="#5F6962"
-                keyboardType="number-pad"
-                maxLength={14}
-                style={styles.searchInput}
-              />
-              <Pressable
-                accessibilityRole="button"
-                disabled={!isBarcode(manualBarcode) || scanBusy}
-                onPress={() => {
-                  barcodeLock.current = false;
-                  void handleBarcode(manualBarcode);
-                }}
-                style={({ pressed }) => [styles.searchAction, pressed && styles.pressed]}>
-                {scanBusy ? <ActivityIndicator color="#A3E635" size="small" /> : <Text style={styles.searchActionText}>Szukaj</Text>}
-              </Pressable>
-            </View>
-            {scanError ? (
-              <>
-                <Text style={dietUi.error}>{scanError}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    barcodeLock.current = false;
-                    setScanError(null);
-                  }}
-                  style={styles.textButton}>
-                  <Text style={styles.textButtonLabel}>Skanuj ponownie</Text>
-                </Pressable>
-              </>
-            ) : null}
+              ) : (
+                <ViewfinderPrompt
+                  icon={<BarcodeGlyph />}
+                  text={cameraPermission ? 'Ustaw kod kreskowy albo QR w ramce' : 'Sprawdzam dostęp do aparatu…'}
+                  action={cameraPermission ? <PillButton label="Włącz aparat" onPress={() => { void requestCameraPermission(); }} /> : undefined}
+                />
+              )}
+            </Viewfinder>
+            <MutedNote center>Aparat poprosi o zgodę tylko raz.</MutedNote>
+            {scanError ? <Text style={dietUi.error}>{scanError}</Text> : null}
+            <OrDivider />
+            <ManualCodeField
+              value={manualBarcode}
+              onChangeText={setManualBarcode}
+              onSubmit={() => {
+                barcodeLock.current = false;
+                void handleBarcode(manualBarcode);
+              }}
+              loading={scanBusy}
+            />
           </>
         ) : null}
 
         {mode === 'vision' ? (
           <>
             <DietHeader eyebrow={`DODAJ DO: ${mealLabel.toUpperCase()}`} title="Zdjęcie posiłku" />
-            <ObsidianCard contentStyle={styles.amountCard}>
-              <Text style={dietUi.muted}>
-                AI oszacuje składniki i wartości odżywcze. Zdjęcie jest analizowane jednorazowo i nie trafia do bazy ani Storage.
-              </Text>
-              <WorkoutButton
-                label={analyzingPhoto ? 'Analizuję zdjęcie…' : 'Zrób zdjęcie'}
-                onPress={() => { void chooseMealPhoto('camera'); }}
-                disabled={analyzingPhoto}
-              />
-              <WorkoutButton
-                label="Wybierz z galerii"
-                onPress={() => { void chooseMealPhoto('library'); }}
-                disabled={analyzingPhoto}
-              />
-              {analyzingPhoto ? <ActivityIndicator color="#A3E635" /> : null}
-            </ObsidianCard>
+            <AddModeBar active="photo" onSelect={selectAddMode} />
+            <Viewfinder height={340}>
+              {visionPhoto ? (
+                <Image source={{ uri: visionPhoto.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+              ) : (
+                <ViewfinderPrompt
+                  icon={<AddIcon name="camera" size={46} strokeWidth={1.6} />}
+                  title="Całe danie w kadrze"
+                  text="AI oszacuje składniki i wartości odżywcze – potem możesz je poprawić."
+                />
+              )}
+            </Viewfinder>
+            <HintChips variant="tip" items={['☀️ dobre światło', '⬇️ z góry', '🍴 widelec obok = skala']} />
+            <ShutterBar
+              onShoot={() => { void chooseMealPhoto('camera'); }}
+              onGallery={() => { void chooseMealPhoto('library'); }}
+              onPrecise={() => selectAddMode('describe')}
+              busy={analyzingPhoto}
+            />
             {visionError ? <Text style={dietUi.error}>{visionError}</Text> : null}
+            <PrivacyNote>Zdjęcie jest analizowane jednorazowo i nie trafia do bazy ani Storage.</PrivacyNote>
           </>
         ) : null}
 
         {mode === 'vision-detailed' ? (
           <>
             <DietHeader eyebrow={`DODAJ DO: ${mealLabel.toUpperCase()}`} title="Dokładny pomiar AI" />
-            <ObsidianCard contentStyle={styles.amountCard}>
-              <Text style={dietUi.muted}>
-                Zdjęcie jest opcjonalne. Możesz dodać fotografię, opisać danie lub zrobić obie rzeczy. Wartości AI są szacunkiem, który możesz poprawić przed zapisem.
-              </Text>
-              {visionPhoto ? (
+            <AddModeBar active="describe" onSelect={selectAddMode} />
+            <StepHeader number={1} title="Zdjęcie" note="opcjonalnie" />
+            <PhotoSourceTiles
+              onCamera={() => { void chooseMealPhoto('camera'); }}
+              onGallery={() => { void chooseMealPhoto('library'); }}
+            />
+            {visionPhoto ? (
+              <View style={styles.visionThumbRow}>
                 <Image
                   accessibilityLabel="Zdjęcie wybranego posiłku"
                   source={{ uri: visionPhoto.uri }}
-                  style={styles.visionPhoto}
+                  style={styles.visionThumb}
                 />
-              ) : null}
-              <WorkoutButton
-                label={analyzingPhoto ? 'Przygotowuję zdjęcie…' : visionPhoto ? 'Zrób inne zdjęcie' : 'Zrób zdjęcie'}
-                onPress={() => { void chooseMealPhoto('camera'); }}
-                disabled={analyzingPhoto}
-              />
-              <WorkoutButton
-                label="Wybierz z galerii"
-                onPress={() => { void chooseMealPhoto('library'); }}
-                disabled={analyzingPhoto}
-              />
-              <TextInput
-                accessibilityLabel="Opis dania dla agenta AI"
-                value={visionDescription}
-                onChangeText={setVisionDescription}
-                placeholder="np. Burger Drwala z McDonald's (możesz podać sam opis)"
-                placeholderTextColor="#68736B"
-                selectionColor="#A3E635"
-                maxLength={300}
-                multiline
-                textAlignVertical="top"
-                style={styles.visionDescription}
-              />
-              <WorkoutButton
-                label={analyzingPhoto ? 'Analizuję…' : visionDrafts.length ? 'Przelicz ponownie' : 'Analizuj danie'}
-                onPress={() => { void recalculateVision(); }}
-                disabled={(!visionPhoto && !visionDescription.trim()) || analyzingPhoto}
-              />
-              {visionError ? <Text style={dietUi.error}>{visionError}</Text> : null}
-            </ObsidianCard>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Usuń wybrane zdjęcie"
+                  onPress={() => setVisionPhoto(null)}
+                  style={styles.visionThumbRemove}>
+                  <Text style={styles.visionThumbRemoveText}>×</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            <StepHeader number={2} title="Opisz danie" note="albo samo to" />
+            <DescribeInput value={visionDescription} onChangeText={setVisionDescription} />
+            <HintChips
+              variant="add"
+              items={['duża porcja', 'z sosem', 'bez frytek', 'napój 0,5 l']}
+              onPick={(text) => setVisionDescription((current) => (
+                current.trim() ? `${current.replace(/[,\s]+$/, '')}, ${text}` : text
+              ))}
+            />
+            <FlowStrip />
+            {visionError ? <Text style={dietUi.error}>{visionError}</Text> : null}
+            <AddPrimaryButton
+              label={analyzingPhoto ? 'Analizuję danie' : visionDrafts.length ? 'Przelicz ponownie' : 'Analizuj danie'}
+              onPress={() => { void recalculateVision(); }}
+              disabled={!visionPhoto && !visionDescription.trim()}
+              loading={analyzingPhoto}
+            />
+            <MutedNote center>Wartości AI to szacunek – poprawisz je przed zapisem.</MutedNote>
           </>
         ) : null}
 
@@ -714,66 +743,7 @@ export default function DietAddScreen() {
 
 const styles = StyleSheet.create({
   page: { gap: 12, paddingBottom: 40, paddingHorizontal: 16, paddingTop: 12 },
-  loading: { alignItems: 'center', height: 220, justifyContent: 'center' },
-  cameraFrame: {
-    backgroundColor: '#0A0D0B',
-    borderColor: 'rgba(163,230,53,0.3)',
-    borderRadius: 22,
-    borderWidth: 1,
-    height: 300,
-    overflow: 'hidden',
-    position: 'relative',
-    width: '100%',
-  },
-  camera: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 },
-  scanGuide: {
-    alignSelf: 'center',
-    borderColor: 'rgba(217,249,157,0.9)',
-    borderRadius: 16,
-    borderWidth: 2,
-    height: 112,
-    marginTop: 94,
-    width: '82%',
-  },
-  search: {
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderColor: 'rgba(163,230,53,0.3)',
-    borderRadius: 18,
-    borderWidth: 1,
-    columnGap: 10,
-    flexDirection: 'row',
-    height: 52,
-    paddingHorizontal: 14,
-  },
-  searchInput: { color: '#F5F7F2', flex: 1, fontSize: 16, fontWeight: '600', height: '100%', minWidth: 0 },
-  searchAction: { alignSelf: 'flex-start', paddingHorizontal: 2, paddingVertical: 6 },
-  searchActionText: { color: '#D9F99D', fontSize: 12, fontWeight: '800' },
-  list: { paddingHorizontal: 14, paddingVertical: 4 },
-  emptyList: { paddingVertical: 14, textAlign: 'center' },
-  foodRow: {
-    alignItems: 'center',
-    borderBottomColor: 'rgba(255,255,255,0.06)',
-    borderBottomWidth: 1,
-    columnGap: 10,
-    flexDirection: 'row',
-    paddingVertical: 11,
-  },
-  foodText: { flex: 1, minWidth: 0 },
   foodName: { color: '#F5F7F2', fontSize: 14, fontWeight: '800' },
-  foodMeta: { color: '#7F8983', fontSize: 11.5, marginTop: 2 },
-  foodKcal: { alignItems: 'flex-end' },
-  foodKcalValue: { color: '#A3E635', fontSize: 15, fontWeight: '900' },
-  foodKcalUnit: { color: '#7F8983', fontSize: 9.5, fontWeight: '700' },
-  customButton: {
-    borderColor: 'rgba(163,230,53,0.3)',
-    borderRadius: 18,
-    borderStyle: 'dashed',
-    borderWidth: 1.5,
-    gap: 2,
-    padding: 14,
-  },
-  customButtonText: { color: '#D9F99D', fontSize: 14, fontWeight: '900' },
   amountCard: { gap: 12, padding: 16 },
   fieldRow: { columnGap: 10, flexDirection: 'row' },
   previewRow: {
@@ -792,6 +762,21 @@ const styles = StyleSheet.create({
   textButton: { alignItems: 'center', paddingVertical: 8 },
   textButtonLabel: { color: '#8A948C', fontSize: 13, fontWeight: '700' },
   visionPhoto: { alignSelf: 'center', borderRadius: 16, height: 190, width: '100%' },
+  visionThumbRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 8 },
+  visionThumb: { borderRadius: 14, height: 76, width: 96 },
+  visionThumbRemove: {
+    alignItems: 'center',
+    backgroundColor: '#26332A',
+    borderColor: 'rgba(163,230,53,0.35)',
+    borderRadius: 12,
+    borderWidth: 1,
+    height: 28,
+    justifyContent: 'center',
+    marginLeft: -20,
+    marginTop: -8,
+    width: 28,
+  },
+  visionThumbRemoveText: { color: '#F5F7F2', fontSize: 18, fontWeight: '800', lineHeight: 20 },
   visionDescription: {
     backgroundColor: 'rgba(255,255,255,0.05)',
     borderColor: 'rgba(163,230,53,0.25)',
@@ -804,5 +789,4 @@ const styles = StyleSheet.create({
     padding: 12,
     width: '100%',
   },
-  pressed: { opacity: 0.75 },
 });
