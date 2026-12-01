@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   Platform,
   Pressable,
   ScrollView,
@@ -131,7 +132,12 @@ function Stepper({
             accessibilityRole="button"
             accessibilityLabel={`${label} ${direction > 0 ? 'więcej' : 'mniej'}`}
             hitSlop={4}
-            onPress={() => bump(direction)}
+            onPressIn={(event) => event.stopPropagation()}
+            onPress={(event) => {
+              event.stopPropagation();
+              bump(direction);
+              Keyboard.dismiss();
+            }}
             style={({ pressed }) => [styles.stepperButton, pressed && styles.pressed]}>
             <Text style={styles.stepperButtonText}>{direction > 0 ? '+' : '−'}</Text>
           </Pressable>
@@ -219,7 +225,6 @@ export default function DietProfileScreen() {
   const [height, setHeight] = useState('');
   const [weight, setWeight] = useState('');
   const [targetWeight, setTargetWeight] = useState('');
-  const [editingTarget, setEditingTarget] = useState(false);
   const [activity, setActivity] = useState<ActivityLevel>(suggestedActivity);
   const [goal, setGoal] = useState<DietGoal>('maintain');
   const [pace, setPace] = useState<number | null>(null);
@@ -401,10 +406,7 @@ export default function DietProfileScreen() {
                 <Stepper label="WAGA" unit="kg" value={weight} onChange={setWeight} step={0.5} min={30} max={300} />
               </View>
 
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setEditingTarget(true)}
-                style={[styles.target, !targetValid && styles.targetError]}>
+              <View style={[styles.target, !targetValid && styles.targetError]}>
                 <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
                   <Circle cx={12} cy={12} r={8.5} stroke="#A3E635" strokeWidth={1.8} />
                   <Circle cx={12} cy={12} r={4.5} stroke="#A3E635" strokeWidth={1.8} />
@@ -416,27 +418,22 @@ export default function DietProfileScreen() {
                     {targetValid ? 'opcjonalnie · przy redukcji niższa, przy masie wyższa' : goal === 'cut' ? 'przy redukcji musi być niższa od wagi' : goal === 'bulk' ? 'przy masie musi być wyższa od wagi' : 'wpisz 30–300 kg'}
                   </Text>
                 </View>
-                {editingTarget || targetWeight ? (
-                  <View style={styles.targetInputWrap}>
-                    <TextInput
-                      autoFocus={editingTarget && !targetWeight}
-                      value={targetWeight}
-                      onChangeText={setTargetWeight}
-                      onBlur={() => setEditingTarget(false)}
-                      keyboardType="decimal-pad"
-                      maxLength={5}
-                      placeholder="–"
-                      placeholderTextColor="#4B544D"
-                      selectionColor="#A3E635"
-                      accessibilityLabel="Waga docelowa"
-                      style={styles.targetInput}
-                    />
-                    <Text style={styles.stepperUnit}>kg</Text>
-                  </View>
-                ) : (
-                  <Text style={styles.targetDash}>—</Text>
-                )}
-              </Pressable>
+                <View style={styles.targetInputWrap}>
+                  <TextInput
+                    value={targetWeight}
+                    onChangeText={setTargetWeight}
+                    keyboardType="decimal-pad"
+                    maxLength={5}
+                    placeholder="np. 70"
+                    placeholderTextColor="#5F6962"
+                    selectionColor="#A3E635"
+                    selectTextOnFocus
+                    accessibilityLabel="Waga docelowa w kilogramach"
+                    style={styles.targetInput}
+                  />
+                  <Text style={styles.targetUnit}>kg</Text>
+                </View>
+              </View>
             </ObsidianCard>
 
             <Text style={dietUi.sectionEyebrow}>AKTYWNOŚĆ</Text>
@@ -647,18 +644,22 @@ const styles = StyleSheet.create({
     paddingTop: 10,
   },
   stepperLabel: { color: '#8A948C', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  stepperValueRow: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'center' },
+  stepperValueRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', minHeight: 34, width: '100%' },
   stepperInput: {
     color: '#F5F7F2',
+    flexGrow: 0,
+    flexShrink: 0,
     fontSize: 24,
     fontVariant: ['tabular-nums'],
     fontWeight: '900',
-    minWidth: 36,
+    height: 34,
+    minWidth: 42,
     padding: 0,
     textAlign: 'center',
+    width: 54,
   },
   stepperUnit: { color: '#7F8983', fontSize: 11, fontWeight: '800', marginLeft: 2 },
-  stepperButtons: { columnGap: 6, flexDirection: 'row', marginTop: 2 },
+  stepperButtons: { columnGap: 6, flexDirection: 'row', marginTop: 2, position: 'relative', zIndex: 2 },
   stepperButton: {
     alignItems: 'center',
     backgroundColor: '#0A0D0B',
@@ -686,9 +687,29 @@ const styles = StyleSheet.create({
   targetText: { flex: 1, minWidth: 0 },
   targetTitle: { color: '#F5F7F2', fontSize: 13.5, fontWeight: '800' },
   targetHint: { color: '#7F8983', fontSize: 11.5 },
-  targetDash: { color: '#D9F99D', fontSize: 18, fontWeight: '900' },
-  targetInputWrap: { alignItems: 'baseline', flexDirection: 'row' },
-  targetInput: { color: '#D9F99D', fontSize: 18, fontWeight: '900', minWidth: 36, padding: 0, textAlign: 'right' },
+  targetInputWrap: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderColor: 'rgba(163,230,53,0.3)',
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    flexShrink: 0,
+    height: 46,
+    justifyContent: 'flex-end',
+    paddingHorizontal: 10,
+    width: 116,
+  },
+  targetInput: {
+    color: '#D9F99D',
+    flex: 1,
+    fontSize: 18,
+    fontWeight: '900',
+    minWidth: 0,
+    padding: 0,
+    textAlign: 'right',
+  },
+  targetUnit: { color: '#7F8983', fontSize: 12, fontWeight: '800', marginLeft: 6 },
 
   activities: { gap: 6 },
   activity: {
