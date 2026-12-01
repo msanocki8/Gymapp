@@ -12,7 +12,7 @@ body,
 /* PWA na cały ekran: tło sięga pod godzinę u góry i pod pasek na dole. */
 html,
 body {
-  height: 100%;
+  height: 100dvh;
   overflow: hidden;
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
@@ -36,13 +36,10 @@ body {
 #root {
   box-sizing: border-box;
   display: flex;
+  flex: 1;
   flex-direction: column;
-  left: 0;
+  min-height: 0;
   padding: 0;
-  position: fixed;
-  right: 0;
-  top: 0;
-  height: 100dvh;
 }
 
 html body .ai-coach-viewport {
@@ -50,6 +47,8 @@ html body .ai-coach-viewport {
   box-sizing: border-box !important;
   display: flex !important;
   flex: 1 1 auto !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
   width: 100% !important;
   overflow: visible !important;
   overscroll-behavior: auto !important;
