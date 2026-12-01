@@ -237,6 +237,7 @@ export function MuscleEngagementMap({
   volumes,
   selectedMuscleId,
   onMuscleSelect,
+  showControls = true,
 }: {
   exercise?: Exercise;
   view: BodyView;
@@ -244,6 +245,7 @@ export function MuscleEngagementMap({
   volumes?: MuscleVolume[];
   selectedMuscleId?: MuscleId;
   onMuscleSelect?: (muscleId: MuscleId) => void;
+  showControls?: boolean;
 }) {
   const id = useId().replace(/:/g, '');
   const regions = view === 'front' ? frontRegions : backRegions;
@@ -268,35 +270,37 @@ export function MuscleEngagementMap({
     <View
       style={{ alignItems: 'center', justifyContent: 'center', height: 336, width: '100%', marginTop: 10, position: 'relative' }}
     >
-      <View
-        accessibilityRole="toolbar"
-        style={{ position: 'absolute', top: 6, left: 6, right: 6, zIndex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
-      >
-        <View style={{ borderRadius: 999, borderWidth: 1, borderColor: 'rgba(183,255,53,0.22)', backgroundColor: 'rgba(7,12,9,0.86)', paddingHorizontal: 9, paddingVertical: 6 }}>
-          <Text style={{ color: '#D8E6D8', fontSize: 9, fontWeight: '800', letterSpacing: 0.7 }}>
-            ({view === 'front' ? 'FRONT' : 'BACK'})
-          </Text>
+      {showControls ? (
+        <View
+          accessibilityRole="toolbar"
+          style={{ position: 'absolute', top: 6, left: 6, right: 6, zIndex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+        >
+          <View style={{ borderRadius: 999, borderWidth: 1, borderColor: 'rgba(183,255,53,0.22)', backgroundColor: 'rgba(7,12,9,0.86)', paddingHorizontal: 9, paddingVertical: 6 }}>
+            <Text style={{ color: '#D8E6D8', fontSize: 9, fontWeight: '800', letterSpacing: 0.7 }}>
+              ({view === 'front' ? 'FRONT' : 'BACK'})
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', borderRadius: 999, borderWidth: 1, borderColor: 'rgba(183,255,53,0.24)', backgroundColor: 'rgba(7,12,9,0.9)', padding: 3 }}>
+            {(['front', 'back'] as const).map((perspective) => {
+              const selected = view === perspective;
+              return (
+                <Pressable
+                  key={perspective}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Pokaż widok ${perspective === 'front' ? 'z przodu' : 'z tyłu'}`}
+                  accessibilityState={{ selected }}
+                  onPress={() => onViewChange(perspective)}
+                  style={{ minHeight: 34, justifyContent: 'center', borderRadius: 999, paddingHorizontal: 8, backgroundColor: selected ? 'rgba(183,255,53,0.16)' : 'transparent' }}
+                >
+                  <Text style={{ color: selected ? '#B7FF35' : '#9BA89C', fontSize: 8, fontWeight: '900', letterSpacing: 0.55 }}>
+                    {perspective === 'front' ? 'PRZÓD' : 'TYŁ'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
-        <View style={{ flexDirection: 'row', borderRadius: 999, borderWidth: 1, borderColor: 'rgba(183,255,53,0.24)', backgroundColor: 'rgba(7,12,9,0.9)', padding: 3 }}>
-          {(['front', 'back'] as const).map((perspective) => {
-            const selected = view === perspective;
-            return (
-              <Pressable
-                key={perspective}
-                accessibilityRole="button"
-                accessibilityLabel={`Pokaż widok ${perspective === 'front' ? 'z przodu' : 'z tyłu'}`}
-                accessibilityState={{ selected }}
-                onPress={() => onViewChange(perspective)}
-                style={{ minHeight: 34, justifyContent: 'center', borderRadius: 999, paddingHorizontal: 8, backgroundColor: selected ? 'rgba(183,255,53,0.16)' : 'transparent' }}
-              >
-                <Text style={{ color: selected ? '#B7FF35' : '#9BA89C', fontSize: 8, fontWeight: '900', letterSpacing: 0.55 }}>
-                  {perspective === 'front' ? 'PRZÓD' : 'TYŁ'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      ) : null}
       <View
         accessible
         accessibilityLabel={volumes

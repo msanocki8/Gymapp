@@ -79,6 +79,7 @@ function AppNavigator() {
         }}
       />
       <Stack.Screen name="index" />
+      <Stack.Screen name="history-calendar" />
       <Stack.Screen name="workout-flow" />
       <Stack.Screen name="create-workout" />
       <Stack.Screen name="workout-session" />
@@ -96,16 +97,12 @@ export default function RootLayout() {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
     let refreshFrame: number | null = null;
-    const dispatchResize = () => {
-      window.dispatchEvent(new Event('resize'));
-      window.visualViewport?.dispatchEvent(new Event('resize'));
-    };
     const refreshLayout = () => {
       if (refreshFrame !== null) window.cancelAnimationFrame(refreshFrame);
-      dispatchResize();
       refreshFrame = window.requestAnimationFrame(() => {
         refreshFrame = null;
-        dispatchResize();
+        window.dispatchEvent(new Event('resize'));
+        window.visualViewport?.dispatchEvent(new Event('resize'));
       });
     };
     const handleVisibilityChange = () => {
