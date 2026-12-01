@@ -7,10 +7,11 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import { AmbientBackground } from '@/components/ambient-background';
 import { APP_BOTTOM_BAR_CONTENT_HEIGHT } from '@/components/app-bottom-bar';
 import { AppleFilledIcon } from '@/components/diet/apple-icon';
+import { DietGoalSetupModal } from '@/components/diet/diet-goal-setup-modal';
 import { DietSummaryCard } from '@/components/diet/diet-summary-card';
 import { MealSection } from '@/components/diet/meal-section';
 import { WorkoutButton } from '@/components/workout-ui';
-import { useDietDay } from '@/hooks/use-diet';
+import { saveProfile, useDietDay } from '@/hooks/use-diet';
 import { formatDayLabel, MEALS, shiftDateKey, toLocalDateKey, ZERO, type MealKey } from '@/lib/nutrition';
 import type { DietEntry } from '@/services/diet-repository';
 
@@ -86,13 +87,25 @@ export default function DietScreen() {
   const todayKey = toLocalDateKey(new Date());
   const [dateKey, setDateKey] = useState(todayKey);
   const [menuMeal, setMenuMeal] = useState<MealKey | null>(null);
+  const [goalSetupDismissed, setGoalSetupDismissed] = useState(false);
   const day = useDietDay(dateKey);
   const { reload } = day;
 
   // Po powrocie z „Dodaj produkt” / „Twój cel” – świeże dane.
   useFocusEffect(useCallback(() => {
+    setGoalSetupDismissed(false);
     void reload();
   }, [reload]));
+
+  const showGoalSetup = Boolean(
+    day.userId && !day.isProfileLoading && !day.error && !day.profile && !goalSetupDismissed,
+  );
+  const saveInitialGoal = async (profile: Parameters<typeof saveProfile>[1]) => {
+    if (!day.userId) throw new Error('Zaloguj się, aby zapisać cel diety.');
+    await saveProfile(day.userId, profile);
+    setGoalSetupDismissed(true);
+    await day.reload();
+  };
 
   const openAddAction = (mode: AddAction) => {
     if (!menuMeal) return;
@@ -214,6 +227,12 @@ export default function DietScreen() {
           </View>
         </View>
       </Modal>
+      <DietGoalSetupModal
+        blurTarget={blurTarget}
+        visible={showGoalSetup}
+        onDismiss={() => setGoalSetupDismissed(true)}
+        onSave={saveInitialGoal}
+      />
     </SafeAreaView>
   );
 }

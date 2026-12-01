@@ -6,6 +6,7 @@ import {
   calculateTargets,
   calculateTdee,
   formatDayLabel,
+  parseNumericInput,
   parseGrams,
   remaining,
   scaleNutrients,
@@ -16,23 +17,32 @@ import {
 
 const profile = { sex: 'male', age: 25, heightCm: 180, weightKg: 80, activity: 'moderate', goal: 'maintain' };
 
-test('BMR (Mifflin–St Jeor) and TDEE', () => {
-  assert.equal(calculateBmr(profile), 1805); // 800 + 1125 - 125 + 5
-  assert.equal(calculateBmr({ ...profile, sex: 'female' }), 1639);
-  assert.equal(calculateTdee(profile), 2798); // 1805 * 1.55
+test('BMR (Harris–Benedict) and TDEE', () => {
+  assert.equal(calculateBmr(profile), 1882);
+  assert.equal(calculateBmr({ ...profile, sex: 'female' }), 1637);
+  assert.equal(calculateTdee(profile), 2917);
 });
 
-test('targets: kcal by goal, protein g/kg, fat 25 %, carbs = rest', () => {
+test('targets: fixed kcal adjustment, protein 2 g/kg, fat 25 %, carbs = rest', () => {
   const maintain = calculateTargets(profile);
-  assert.deepEqual(maintain, { kcal: 2800, protein: 144, carbs: 381, fat: 78 });
+  assert.deepEqual(maintain, { kcal: 2917, protein: 160, carbs: 387, fat: 81 });
   const cut = calculateTargets({ ...profile, goal: 'cut' });
-  assert.equal(cut.kcal, 2380);
+  assert.equal(cut.kcal, 2417);
   assert.equal(cut.protein, 160);
+  const bulk = calculateTargets({ ...profile, goal: 'bulk' });
+  assert.equal(bulk.kcal, 3217);
+  assert.equal(bulk.protein, 160);
   const manual = calculateTargets({ ...profile, kcalTarget: 2000, proteinTarget: 170 });
   assert.equal(manual.kcal, 2000);
   assert.equal(manual.protein, 170);
   assert.equal(manual.fat, 56);
   assert.equal(manual.carbs, 204);
+});
+
+test('numeric input accepts comma decimals and rejects empty or malformed values', () => {
+  assert.equal(parseNumericInput(' 72,5 '), 72.5);
+  assert.equal(parseNumericInput(''), null);
+  assert.equal(parseNumericInput('abc'), null);
 });
 
 test('scaling per 100 g and summing', () => {

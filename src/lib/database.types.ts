@@ -146,6 +146,7 @@ export type Database = {
           age: number;
           height_cm: number;
           weight_kg: number;
+          target_weight_kg: number | null;
           activity: 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
           goal: 'cut' | 'maintain' | 'bulk';
           kcal_target: number | null;
@@ -160,6 +161,7 @@ export type Database = {
           age: number;
           height_cm: number;
           weight_kg: number;
+          target_weight_kg?: number | null;
           activity: 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
           goal: 'cut' | 'maintain' | 'bulk';
           kcal_target?: number | null;

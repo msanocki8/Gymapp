@@ -15,17 +15,13 @@ import {
   calculateTargets,
   calculateTdee,
   GOAL_LABELS,
+  parseNumericInput,
   type ActivityLevel,
   type DietGoal,
   type DietProfileInput,
   type Sex,
 } from '@/lib/nutrition';
 import { loadDietProfile } from '@/services/diet-repository';
-
-function toNumber(text: string) {
-  const value = Number(text.replace(',', '.').trim());
-  return text.trim() === '' || !Number.isFinite(value) ? null : value;
-}
 
 export default function DietProfileScreen() {
   const router = useRouter();
@@ -38,6 +34,7 @@ export default function DietProfileScreen() {
   const [age, setAge] = useState('');
   const [height, setHeight] = useState('');
   const [weight, setWeight] = useState('');
+  const [targetWeight, setTargetWeight] = useState('');
   const [activity, setActivity] = useState<ActivityLevel>(suggestedActivity);
   const [goal, setGoal] = useState<DietGoal>('maintain');
   const [manualKcal, setManualKcal] = useState('');
@@ -53,6 +50,7 @@ export default function DietProfileScreen() {
         setAge(String(profile.age));
         setHeight(String(profile.heightCm));
         setWeight(String(profile.weightKg));
+        setTargetWeight(profile.targetWeightKg == null ? '' : String(profile.targetWeightKg));
         setActivity(profile.activity);
         setGoal(profile.goal);
         setManualKcal(profile.kcalTarget ? String(profile.kcalTarget) : '');
@@ -61,18 +59,35 @@ export default function DietProfileScreen() {
       .finally(() => setLoading(false));
   }, [userId]);
 
-  const ageValue = toNumber(age);
-  const heightValue = toNumber(height);
-  const weightValue = toNumber(weight);
-  const kcalValue = toNumber(manualKcal);
+  const ageValue = parseNumericInput(age);
+  const heightValue = parseNumericInput(height);
+  const weightValue = parseNumericInput(weight);
+  const targetWeightValue = parseNumericInput(targetWeight);
+  const kcalValue = parseNumericInput(manualKcal);
+  const kcalInputValid = manualKcal.trim() === ''
+    || (kcalValue !== null && Number.isInteger(kcalValue) && kcalValue >= 800 && kcalValue <= 7000);
+  const targetWeightInputValid = targetWeight.trim() === ''
+    || (targetWeightValue !== null && targetWeightValue >= 30 && targetWeightValue <= 300);
+  const targetWeightDirectionValid = targetWeightValue === null || weightValue === null
+    || (goal === 'cut' ? targetWeightValue < weightValue : goal === 'bulk' ? targetWeightValue > weightValue : true);
   const valid =
     ageValue !== null && Number.isInteger(ageValue) && ageValue >= 13 && ageValue <= 100 &&
     heightValue !== null && heightValue >= 120 && heightValue <= 230 &&
     weightValue !== null && weightValue >= 30 && weightValue <= 300 &&
-    (kcalValue === null || (Number.isInteger(kcalValue) && kcalValue >= 800 && kcalValue <= 7000));
+    targetWeightInputValid && targetWeightDirectionValid &&
+    kcalInputValid;
 
   const profile: DietProfileInput | null = valid
-    ? { sex, age: ageValue!, heightCm: heightValue!, weightKg: weightValue!, activity, goal, kcalTarget: kcalValue }
+    ? {
+      sex,
+      age: ageValue!,
+      heightCm: heightValue!,
+      weightKg: weightValue!,
+      targetWeightKg: targetWeightValue,
+      activity,
+      goal,
+      kcalTarget: kcalValue,
+    }
     : null;
   const targets = profile ? calculateTargets(profile) : null;
 
@@ -100,20 +115,49 @@ export default function DietProfileScreen() {
             <Text style={dietUi.sectionEyebrow}>CEL</Text>
             <View style={dietUi.chips}>
               {(Object.keys(GOAL_LABELS) as DietGoal[]).map((key) => (
-                <Chip key={key} label={GOAL_LABELS[key]} active={goal === key} onPress={() => setGoal(key)} />
+                <Chip key={key} label={GOAL_LABELS[key]} active={goal === key} onPress={() => {
+                  setGoal(key);
+                  setManualKcal('');
+                }} />
               ))}
             </View>
 
             <ObsidianCard contentStyle={styles.card}>
               <View style={dietUi.chips}>
-                <Chip label="Mężczyzna" active={sex === 'male'} onPress={() => setSex('male')} />
-                <Chip label="Kobieta" active={sex === 'female'} onPress={() => setSex('female')} />
+                <Chip label="Mężczyzna" active={sex === 'male'} onPress={() => {
+                  setSex('male');
+                  setManualKcal('');
+                }} />
+                <Chip label="Kobieta" active={sex === 'female'} onPress={() => {
+                  setSex('female');
+                  setManualKcal('');
+                }} />
               </View>
               <View style={styles.row}>
-                <DietField label="WIEK" value={age} onChangeText={setAge} keyboardType="number-pad" maxLength={3} />
-                <DietField label="WZROST" suffix="cm" value={height} onChangeText={setHeight} keyboardType="decimal-pad" maxLength={5} />
-                <DietField label="WAGA" suffix="kg" value={weight} onChangeText={setWeight} keyboardType="decimal-pad" maxLength={5} />
+                <DietField label="WIEK" value={age} onChangeText={(value) => {
+                  setAge(value);
+                  setManualKcal('');
+                }} keyboardType="number-pad" maxLength={3} />
+                <DietField label="WZROST" suffix="cm" value={height} onChangeText={(value) => {
+                  setHeight(value);
+                  setManualKcal('');
+                }} keyboardType="decimal-pad" maxLength={5} />
+                <DietField label="WAGA" suffix="kg" value={weight} onChangeText={(value) => {
+                  setWeight(value);
+                  setManualKcal('');
+                }} keyboardType="decimal-pad" maxLength={5} />
               </View>
+              <DietField
+                label="WAGA DOCELOWA (OPCJONALNIE)"
+                suffix="kg"
+                value={targetWeight}
+                onChangeText={setTargetWeight}
+                keyboardType="decimal-pad"
+                maxLength={5}
+              />
+              <Text style={targetWeightInputValid && targetWeightDirectionValid ? dietUi.muted : dietUi.error}>
+                Wpisz 30–300 kg. Przy redukcji waga docelowa powinna być niższa, a przy masie wyższa od aktualnej.
+              </Text>
             </ObsidianCard>
 
             <Text style={dietUi.sectionEyebrow}>AKTYWNOŚĆ</Text>
@@ -122,7 +166,10 @@ export default function DietProfileScreen() {
             </Text>
             <View style={dietUi.chips}>
               {(Object.keys(ACTIVITY_LABELS) as ActivityLevel[]).map((key) => (
-                <Chip key={key} label={ACTIVITY_LABELS[key]} active={activity === key} onPress={() => setActivity(key)} />
+                <Chip key={key} label={ACTIVITY_LABELS[key]} active={activity === key} onPress={() => {
+                  setActivity(key);
+                  setManualKcal('');
+                }} />
               ))}
             </View>
 
@@ -152,7 +199,7 @@ export default function DietProfileScreen() {
                 <Text style={dietUi.muted}>Uzupełnij wiek (13–100), wzrost (120–230 cm) i wagę (30–300 kg).</Text>
               )}
               <DietField
-                label="WŁASNY CEL KCAL (opcjonalnie)"
+                label="CEL KCAL (opcjonalnie)"
                 suffix="kcal"
                 value={manualKcal}
                 onChangeText={setManualKcal}
@@ -160,12 +207,13 @@ export default function DietProfileScreen() {
                 placeholder="zostaw puste = wyliczony"
                 maxLength={4}
               />
+              <Text style={dietUi.muted}>Pozostaw puste, aby obliczyć cel automatycznie.</Text>
             </ObsidianCard>
 
             {error ? <Text style={dietUi.error}>{error}</Text> : null}
             <WorkoutButton label={saving ? 'Zapisuję…' : 'Zapisz cel'} onPress={save} disabled={!profile || saving || !userId} />
             <Text style={styles.footnote}>
-              Wzór Mifflin–St Jeor. Redukcja −15 %, masa +10 % względem TDEE; białko 2,0 g/kg na redukcji, 1,8 g/kg poza nią; tłuszcze 25 % kalorii.
+              Wzór Harrisa–Benedicta. Redukcja −500 kcal, masa +300 kcal względem TDEE; białko 2,0 g/kg; tłuszcze 25 % kalorii.
             </Text>
           </>
         )}
