@@ -1,17 +1,15 @@
 /**
  * Czyste obliczenia modułu Dieta (bez React Native) – testy w tests/nutrition.test.mjs.
- * BMR: Harris–Benedict. TDEE: BMR × współczynnik aktywności. Tempo zmiany masy przelicza się przez 7700 kcal/kg.
+ * BMR: Mifflin–St Jeor. TDEE: BMR × współczynnik aktywności. Cel: redukcja −15 %, masa +10 %.
  */
 
 export type Sex = 'male' | 'female';
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
 export type DietGoal = 'cut' | 'maintain' | 'bulk';
-export type WeightChangeRate = 0.25 | 0.5 | 1;
 export type MealKey = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 
 export type Macros = { kcal: number; protein: number; carbs: number; fat: number };
 export type Per100 = Macros;
-export type GoalTimeline = { weeks: number; date: string };
 
 export type DietProfileInput = {
   sex: Sex;
@@ -19,9 +17,7 @@ export type DietProfileInput = {
   heightCm: number;
   weightKg: number;
   targetWeightKg?: number | null;
-  weightChangeRateKgPerWeek?: WeightChangeRate | null;
-  estimatedGoalWeeks?: number | null;
-  estimatedGoalDate?: string | null;
+  weeklyPaceKg?: number | null;
   activity: ActivityLevel;
   goal: DietGoal;
   kcalTarget?: number | null;
@@ -59,17 +55,10 @@ export const GOAL_LABELS: Record<DietGoal, string> = {
   bulk: 'Masa',
 };
 
+const GOAL_FACTOR: Record<DietGoal, number> = { cut: 0.85, maintain: 1, bulk: 1.1 };
+// Białko w g na kg masy ciała – więcej na redukcji, żeby chronić mięśnie.
+const PROTEIN_PER_KG: Record<DietGoal, number> = { cut: 2.0, maintain: 1.8, bulk: 1.8 };
 const FAT_SHARE = 0.25;
-const DEFAULT_WEIGHT_CHANGE_RATE: WeightChangeRate = 0.5;
-
-export const WEIGHT_CHANGE_RATE_OPTIONS: {
-  value: WeightChangeRate;
-  label: string;
-}[] = [
-  { value: 0.25, label: 'Wolno i bezpiecznie · 0,25 kg/tydz.' },
-  { value: 0.5, label: 'Optymalnie / zalecane · 0,5 kg/tydz.' },
-  { value: 1, label: 'Szybko · 1 kg/tydz.' },
-];
 
 export const ZERO: Macros = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
 
@@ -77,62 +66,19 @@ export function round1(value: number) {
   return Math.round(value * 10) / 10;
 }
 
-export function parseNumericInput(text: string): number | null {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  const value = Number(trimmed.replace(',', '.'));
-  return Number.isFinite(value) ? value : null;
-}
-
-function calculateBmrValue({ sex, age, heightCm, weightKg }: Pick<DietProfileInput, 'sex' | 'age' | 'heightCm' | 'weightKg'>) {
-  return sex === 'male'
-    ? 88.362 + (13.397 * weightKg) + (4.799 * heightCm) - (5.677 * age)
-    : 447.593 + (9.247 * weightKg) + (3.098 * heightCm) - (4.330 * age);
-}
-
-export function calculateBmr(profile: Pick<DietProfileInput, 'sex' | 'age' | 'heightCm' | 'weightKg'>) {
-  return Math.round(calculateBmrValue(profile));
+export function calculateBmr({ sex, age, heightCm, weightKg }: Pick<DietProfileInput, 'sex' | 'age' | 'heightCm' | 'weightKg'>) {
+  const base = 10 * weightKg + 6.25 * heightCm - 5 * age;
+  return Math.round(sex === 'male' ? base + 5 : base - 161);
 }
 
 export function calculateTdee(profile: Pick<DietProfileInput, 'sex' | 'age' | 'heightCm' | 'weightKg' | 'activity'>) {
-  return Math.round(calculateBmrValue(profile) * ACTIVITY_FACTORS[profile.activity]);
+  return Math.round(calculateBmr(profile) * ACTIVITY_FACTORS[profile.activity]);
 }
 
-export function calculateGoalCalorieTarget(
-  profile: DietProfileInput,
-  rate: WeightChangeRate = profile.weightChangeRateKgPerWeek ?? DEFAULT_WEIGHT_CHANGE_RATE,
-) {
-  const tdee = calculateTdee(profile);
-  if (profile.goal === 'maintain') return { kcal: tdee, minimumApplied: false };
-
-  const modifier = (rate * 7700) / 7;
-  const proposed = Math.round(profile.goal === 'cut' ? tdee - modifier : tdee + modifier);
-  const minimum = Math.max(calculateBmr(profile), 800);
-  return {
-    kcal: Math.max(proposed, minimum),
-    minimumApplied: profile.goal === 'cut' && proposed < minimum,
-  };
-}
-
-export function calculateGoalTimeline(
-  profile: Pick<DietProfileInput, 'goal' | 'weightKg' | 'targetWeightKg'>,
-  rate: WeightChangeRate,
-  startDate = new Date(),
-): GoalTimeline | null {
-  const targetWeight = profile.targetWeightKg;
-  if (profile.goal === 'maintain' || targetWeight == null) return null;
-  if (profile.goal === 'cut' ? targetWeight >= profile.weightKg : targetWeight <= profile.weightKg) return null;
-
-  const weeks = Math.abs(profile.weightKg - targetWeight) / rate;
-  const targetDate = new Date(startDate);
-  targetDate.setDate(targetDate.getDate() + Math.ceil(weeks * 7));
-  return { weeks: Math.round(weeks * 100) / 100, date: toLocalDateKey(targetDate) };
-}
-
-/** Dzienne cele: tempo × 7700 kcal/kg, białko 2 g/kg, tłuszcz 25 % kcal, reszta węgle. Ręczne cele mają pierwszeństwo. */
+/** Dzienne cele: kcal wg celu, białko g/kg, tłuszcz 25 % kcal, reszta węgle. Ręczne cele mają pierwszeństwo. */
 export function calculateTargets(profile: DietProfileInput): Macros {
-  const kcal = profile.kcalTarget ?? calculateGoalCalorieTarget(profile).kcal;
-  const protein = profile.proteinTarget ?? Math.round(profile.weightKg * 2);
+  const kcal = profile.kcalTarget ?? Math.round((calculateTdee(profile) * GOAL_FACTOR[profile.goal]) / 10) * 10;
+  const protein = profile.proteinTarget ?? Math.round(profile.weightKg * PROTEIN_PER_KG[profile.goal]);
   const fat = profile.fatTarget ?? Math.round((kcal * FAT_SHARE) / 9);
   const carbs = profile.carbsTarget ?? Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
   return { kcal, protein, carbs, fat };

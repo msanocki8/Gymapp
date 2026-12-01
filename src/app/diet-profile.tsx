@@ -1,39 +1,210 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type GestureResponderEvent,
+  type ViewStyle,
+} from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
 
-import { Chip, DietField, DietHeader, dietUi } from '@/components/diet/diet-ui';
 import { formatKcal } from '@/components/diet/diet-summary-card';
+import { DietHeader, dietUi } from '@/components/diet/diet-ui';
 import { ObsidianCard } from '@/components/obsidian-card';
 import { WorkoutButton, WorkoutScreen } from '@/components/workout-ui';
 import { useAuth } from '@/hooks/use-auth';
 import { saveProfile } from '@/hooks/use-diet';
 import {
-  ACTIVITY_LABELS,
   activityFromWeeklyGoal,
   calculateBmr,
-  calculateGoalCalorieTarget,
-  calculateGoalTimeline,
   calculateTargets,
   calculateTdee,
-  GOAL_LABELS,
-  parseNumericInput,
   type ActivityLevel,
   type DietGoal,
   type DietProfileInput,
   type Sex,
-  type WeightChangeRate,
-  WEIGHT_CHANGE_RATE_OPTIONS,
 } from '@/lib/nutrition';
+import {
+  DEFAULT_PACE,
+  PACE_LABELS,
+  PACE_OPTIONS,
+  dailyKcalDelta,
+  formatPace,
+  formatTargetDate,
+  isAggressivePace,
+  kcalForPace,
+  weeksToTarget,
+  withPace,
+} from '@/lib/weight-pace';
 import { loadDietProfile } from '@/services/diet-repository';
 
-function formatGoalDate(dateKey: string) {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString('pl-PL', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
+type CrossPlatformShadow = ViewStyle & { boxShadow?: string };
+
+const GOALS: { key: DietGoal; label: string; hint: string; icon: string }[] = [
+  { key: 'cut', label: 'Redukcja', hint: '−15 % kcal', icon: 'M12 5v14M6 13l6 6 6-6' },
+  { key: 'maintain', label: 'Utrzymanie', hint: '= TDEE', icon: 'M5 9h14M5 15h14' },
+  { key: 'bulk', label: 'Masa', hint: '+10 % kcal', icon: 'M12 19V5M6 11l6-6 6 6' },
+];
+
+const ACTIVITIES: { key: ActivityLevel; label: string; hint: string; factor: string; level: number }[] = [
+  { key: 'sedentary', label: 'Siedzący tryb', hint: 'praca przy biurku, bez treningów', factor: '×1,2', level: 1 },
+  { key: 'light', label: 'Lekka', hint: '1–2 treningi w tygodniu', factor: '×1,375', level: 2 },
+  { key: 'moderate', label: 'Średnia', hint: '3–4 treningi w tygodniu', factor: '×1,55', level: 3 },
+  { key: 'active', label: 'Duża', hint: '5–6 treningów w tygodniu', factor: '×1,725', level: 4 },
+  { key: 'very_active', label: 'Bardzo duża', hint: 'praca fizyczna + treningi', factor: '×1,9', level: 5 },
+];
+
+const GOAL_DELTA: Record<DietGoal, string> = { cut: '−15 %', maintain: '±0', bulk: '+10 %' };
+const GOAL_WORD: Record<DietGoal, string> = { cut: 'redukcja', maintain: 'utrzymanie', bulk: 'masa' };
+
+const tileGlow: CrossPlatformShadow = Platform.select<CrossPlatformShadow>({
+  web: { boxShadow: '0 0 16px rgba(163, 230, 53, 0.18)' },
+  default: { elevation: 4, shadowColor: '#A3E635', shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.2, shadowRadius: 10 },
+}) ?? {};
+
+const lipShadow: CrossPlatformShadow = Platform.select<CrossPlatformShadow>({
+  web: { boxShadow: '0 12px 26px rgba(0, 0, 0, 0.6)' },
+  default: { elevation: 8, shadowColor: '#000', shadowOffset: { width: 0, height: 12 }, shadowOpacity: 0.6, shadowRadius: 18 },
+}) ?? {};
+
+function toNumber(text: string) {
+  const value = Number(text.replace(',', '.').trim());
+  return text.trim() === '' || !Number.isFinite(value) ? null : value;
+}
+
+function formatInput(value: number) {
+  return String(Math.round(value * 10) / 10).replace('.', ',');
+}
+
+/** Licznik: duża liczba (można wpisać) + przyciski −/+. */
+function Stepper({
+  label,
+  unit,
+  value,
+  onChange,
+  step,
+  min,
+  max,
+}: {
+  label: string;
+  unit?: string;
+  value: string;
+  onChange: (text: string) => void;
+  step: number;
+  min: number;
+  max: number;
+}) {
+  const current = toNumber(value);
+  const bump = (direction: 1 | -1) => {
+    const base = current ?? (min + max) / 2;
+    onChange(formatInput(Math.min(max, Math.max(min, base + direction * step))));
+  };
+  return (
+    <View style={styles.stepper}>
+      <Text style={styles.stepperLabel}>{label}</Text>
+      <View style={styles.stepperValueRow}>
+        <TextInput
+          value={value}
+          onChangeText={onChange}
+          keyboardType="decimal-pad"
+          selectTextOnFocus
+          maxLength={5}
+          placeholder="–"
+          placeholderTextColor="#4B544D"
+          selectionColor="#A3E635"
+          accessibilityLabel={label}
+          style={styles.stepperInput}
+        />
+        {unit ? <Text style={styles.stepperUnit}>{unit}</Text> : null}
+      </View>
+      <View style={styles.stepperButtons}>
+        {([-1, 1] as const).map((direction) => (
+          <Pressable
+            key={direction}
+            accessibilityRole="button"
+            accessibilityLabel={`${label} ${direction > 0 ? 'więcej' : 'mniej'}`}
+            hitSlop={4}
+            onPress={() => bump(direction)}
+            style={({ pressed }) => [styles.stepperButton, pressed && styles.pressed]}>
+            <Text style={styles.stepperButtonText}>{direction > 0 ? '+' : '−'}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function LevelBars({ level }: { level: number }) {
+  return (
+    <View style={styles.bars}>
+      {[1, 2, 3, 4, 5].map((bar) => (
+        <View key={bar} style={[styles.bar, { height: 2 + bar * 4 }, bar <= level && styles.barOn]} />
+      ))}
+    </View>
+  );
+}
+
+const THUMB = 26;
+
+/** Suwak tempa: kilka stopni, przeciąganie albo stuknięcie. */
+function PaceSlider({ options, value, onChange }: { options: number[]; value: number; onChange: (pace: number) => void }) {
+  const [width, setWidth] = useState(0);
+  const index = Math.max(0, options.indexOf(value));
+  const step = options.length > 1 ? width / (options.length - 1) : 0;
+
+  const pick = (event: GestureResponderEvent) => {
+    if (!width) return;
+    const next = Math.round(Math.min(width, Math.max(0, event.nativeEvent.locationX - THUMB / 2)) / step);
+    if (options[next] !== undefined && options[next] !== value) onChange(options[next]);
+  };
+
+  return (
+    <View>
+      <View
+        accessibilityRole="adjustable"
+        accessibilityLabel="Tempo zmiany wagi"
+        accessibilityValue={{ text: formatPace(value) }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={(event) => {
+          const next = options[index + (event.nativeEvent.actionName === 'increment' ? 1 : -1)];
+          if (next !== undefined) onChange(next);
+        }}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderGrant={pick}
+        onResponderMove={pick}
+        style={styles.sliderHit}>
+        <View pointerEvents="none" style={styles.sliderTrackWrap} onLayout={(event) => setWidth(event.nativeEvent.layout.width - THUMB)}>
+          <View style={styles.sliderTrack}>
+            <LinearGradient
+              colors={['#22C55E', '#A3E635']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={[styles.sliderFill, { width: index * step }]}
+            />
+          </View>
+          {options.map((option, i) => (
+            <View key={option} style={[styles.sliderStop, { left: i * step + THUMB / 2 - 5 }, i <= index && styles.sliderStopOn]} />
+          ))}
+          <View style={[styles.sliderThumb, { left: index * step }]} />
+        </View>
+      </View>
+      <View style={styles.sliderTicks}>
+        {options.map((option) => (
+          <Pressable key={option} hitSlop={6} onPress={() => onChange(option)} style={styles.sliderTick}>
+            <Text style={[styles.sliderTickText, option === value && styles.sliderTickTextOn]}>{String(option).replace('.', ',')}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
 }
 
 export default function DietProfileScreen() {
@@ -48,10 +219,12 @@ export default function DietProfileScreen() {
   const [height, setHeight] = useState('');
   const [weight, setWeight] = useState('');
   const [targetWeight, setTargetWeight] = useState('');
-  const [weightChangeRate, setWeightChangeRate] = useState<WeightChangeRate>(0.5);
+  const [editingTarget, setEditingTarget] = useState(false);
   const [activity, setActivity] = useState<ActivityLevel>(suggestedActivity);
   const [goal, setGoal] = useState<DietGoal>('maintain');
+  const [pace, setPace] = useState<number | null>(null);
   const [manualKcal, setManualKcal] = useState('');
+  const [editingKcal, setEditingKcal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,56 +235,63 @@ export default function DietProfileScreen() {
         if (!profile) return;
         setSex(profile.sex);
         setAge(String(profile.age));
-        setHeight(String(profile.heightCm));
-        setWeight(String(profile.weightKg));
-        setTargetWeight(profile.targetWeightKg == null ? '' : String(profile.targetWeightKg));
-        setWeightChangeRate(profile.weightChangeRateKgPerWeek ?? 0.5);
+        setHeight(formatInput(profile.heightCm));
+        setWeight(formatInput(profile.weightKg));
         setActivity(profile.activity);
         setGoal(profile.goal);
-        setManualKcal(profile.kcalTarget ? String(profile.kcalTarget) : '');
+        if (profile.weeklyPaceKg) setPace(profile.weeklyPaceKg);
+        if (profile.targetWeightKg) setTargetWeight(formatInput(profile.targetWeightKg));
+        if (profile.kcalTarget) {
+          setManualKcal(String(profile.kcalTarget));
+          setEditingKcal(true);
+        }
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : 'Nie udało się wczytać profilu.'))
       .finally(() => setLoading(false));
   }, [userId]);
 
-  const ageValue = parseNumericInput(age);
-  const heightValue = parseNumericInput(height);
-  const weightValue = parseNumericInput(weight);
-  const targetWeightValue = parseNumericInput(targetWeight);
-  const kcalValue = parseNumericInput(manualKcal);
-  const kcalInputValid = manualKcal.trim() === ''
-    || (kcalValue !== null && Number.isInteger(kcalValue) && kcalValue >= 800 && kcalValue <= 7000);
-  const targetWeightInputValid = targetWeight.trim() === ''
-    || (targetWeightValue !== null && targetWeightValue >= 30 && targetWeightValue <= 300);
-  const targetWeightDirectionValid = targetWeightValue === null || weightValue === null
-    || (goal === 'cut' ? targetWeightValue < weightValue : goal === 'bulk' ? targetWeightValue > weightValue : true);
+  const ageValue = toNumber(age);
+  const heightValue = toNumber(height);
+  const weightValue = toNumber(weight);
+  const targetValue = toNumber(targetWeight);
+  const kcalValue = toNumber(manualKcal);
+
+  const paceOptions = goal === 'maintain' ? null : PACE_OPTIONS[goal];
+  const activePace = paceOptions ? (pace !== null && paceOptions.includes(pace) ? pace : DEFAULT_PACE[goal as 'cut' | 'bulk']) : null;
+
+  const targetValid =
+    targetValue === null ||
+    (targetValue >= 30 && targetValue <= 300 &&
+      (goal !== 'cut' || weightValue === null || targetValue < weightValue) &&
+      (goal !== 'bulk' || weightValue === null || targetValue > weightValue));
+
   const valid =
     ageValue !== null && Number.isInteger(ageValue) && ageValue >= 13 && ageValue <= 100 &&
     heightValue !== null && heightValue >= 120 && heightValue <= 230 &&
     weightValue !== null && weightValue >= 30 && weightValue <= 300 &&
-    targetWeightInputValid && targetWeightDirectionValid &&
-    kcalInputValid;
-  const goalTimeline = weightValue !== null && targetWeightValue !== null
-    ? calculateGoalTimeline({ goal, weightKg: weightValue, targetWeightKg: targetWeightValue }, weightChangeRate)
-    : null;
+    targetValid &&
+    (kcalValue === null || (Number.isInteger(kcalValue) && kcalValue >= 800 && kcalValue <= 7000));
 
   const profile: DietProfileInput | null = valid
     ? {
-      sex,
-      age: ageValue!,
-      heightCm: heightValue!,
-      weightKg: weightValue!,
-      targetWeightKg: targetWeightValue,
-      weightChangeRateKgPerWeek: goal === 'maintain' ? null : weightChangeRate,
-      estimatedGoalWeeks: goalTimeline?.weeks ?? null,
-      estimatedGoalDate: goalTimeline?.date ?? null,
-      activity,
-      goal,
-      kcalTarget: kcalValue,
-    }
+        sex,
+        age: ageValue!,
+        heightCm: heightValue!,
+        weightKg: weightValue!,
+        targetWeightKg: targetValue,
+        activity,
+        goal,
+        weeklyPaceKg: activePace,
+        kcalTarget: kcalValue,
+      }
     : null;
-  const targets = profile ? calculateTargets(profile) : null;
-  const caloriePlan = profile ? calculateGoalCalorieTarget(profile) : null;
+  const bmr = profile ? calculateBmr(profile) : 0;
+  const tdee = profile ? calculateTdee(profile) : 0;
+  const targets = profile ? calculateTargets(withPace(profile, tdee, bmr)) : null;
+  const paceResult = profile && activePace ? kcalForPace(tdee, bmr, goal, activePace) : null;
+  const weeks = profile && activePace ? weeksToTarget(goal, profile.weightKg, targetValue, activePace) : null;
+  const aggressive = profile && activePace ? isAggressivePace(goal, profile.weightKg, activePace) : false;
+  const macroKcal = targets ? { protein: targets.protein * 4, carbs: targets.carbs * 4, fat: targets.fat * 9 } : null;
 
   const save = async () => {
     if (!userId || !profile) return;
@@ -135,134 +315,251 @@ export default function DietProfileScreen() {
         ) : (
           <>
             <Text style={dietUi.sectionEyebrow}>CEL</Text>
-            <View style={dietUi.chips}>
-              {(Object.keys(GOAL_LABELS) as DietGoal[]).map((key) => (
-                <Chip key={key} label={GOAL_LABELS[key]} active={goal === key} onPress={() => {
-                  setGoal(key);
-                  setManualKcal('');
-                }} />
-              ))}
+            <View style={styles.goals}>
+              {GOALS.map((item) => {
+                const on = goal === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    onPress={() => setGoal(item.key)}
+                    style={({ pressed }) => [styles.goalWrap, on && tileGlow, pressed && styles.pressed]}>
+                    <LinearGradient
+                      colors={on ? ['#121A12', '#060906'] : ['#121412', '#060706']}
+                      style={[styles.goal, on && styles.goalOn]}>
+                      {on ? (
+                        <LinearGradient colors={['#22C55E', '#A3E635']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.goalIcon}>
+                          <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+                            <Path d={item.icon} stroke="#06210D" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
+                          </Svg>
+                        </LinearGradient>
+                      ) : (
+                        <View style={[styles.goalIcon, styles.goalIconOff]}>
+                          <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+                            <Path d={item.icon} stroke="#8A948C" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
+                          </Svg>
+                        </View>
+                      )}
+                      <Text style={styles.goalLabel}>{item.label}</Text>
+                      <Text style={[styles.goalHint, on && styles.goalHintOn]}>
+                        {on && activePace && item.key !== 'maintain'
+                          ? `${dailyKcalDelta(item.key, activePace) > 0 ? '+' : '−'}${Math.abs(dailyKcalDelta(item.key, activePace))} kcal`
+                          : item.hint}
+                      </Text>
+                    </LinearGradient>
+                  </Pressable>
+                );
+              })}
             </View>
-            {goal !== 'maintain' ? (
-              <>
-                <Text style={dietUi.sectionEyebrow}>TEMPO ZMIANY MASY</Text>
-                <View style={dietUi.chips}>
-                  {WEIGHT_CHANGE_RATE_OPTIONS.map((option) => (
-                    <Chip key={option.value} label={option.label} active={weightChangeRate === option.value} onPress={() => {
-                      setWeightChangeRate(option.value);
-                      setManualKcal('');
-                    }} />
-                  ))}
+
+            {paceOptions && activePace ? (
+              <ObsidianCard highlighted contentStyle={styles.card}>
+                <View style={styles.paceHead}>
+                  <View>
+                    <Text style={dietUi.sectionEyebrow}>TEMPO</Text>
+                    <Text style={styles.paceValue}>
+                      {goal === 'cut' ? '−' : '+'}{formatPace(activePace)}
+                    </Text>
+                  </View>
+                  <View style={styles.paceBadge}>
+                    <Text style={styles.paceBadgeText}>{PACE_LABELS[activePace] ?? ''}</Text>
+                  </View>
                 </View>
-              </>
+                <PaceSlider options={paceOptions} value={activePace} onChange={setPace} />
+                <Text style={styles.paceInfo}>
+                  {paceResult ? `${dailyKcalDelta(goal, activePace) > 0 ? '+' : '−'}${Math.abs(dailyKcalDelta(goal, activePace))} kcal dziennie` : ''}
+                  {weeks && targetValue ? ` · do ${formatInput(targetValue)} kg ok. ${weeks} tyg. (${formatTargetDate(weeks)})` : ''}
+                </Text>
+                {kcalValue ? <Text style={styles.paceNote}>Masz własny cel kcal – tempo jest tylko informacją.</Text> : null}
+                {paceResult?.floored ? (
+                  <Text style={styles.paceWarn}>Nie schodzimy poniżej BMR ({formatKcal(bmr)} kcal) – realne tempo będzie wolniejsze.</Text>
+                ) : aggressive ? (
+                  <Text style={styles.paceWarn}>
+                    {goal === 'cut' ? 'Ponad 1 % masy ciała tygodniowo – łatwo stracić mięśnie.' : 'Tak szybka masa to zwykle sporo tłuszczu.'}
+                  </Text>
+                ) : null}
+              </ObsidianCard>
             ) : null}
 
             <ObsidianCard contentStyle={styles.card}>
-              <View style={dietUi.chips}>
-                <Chip label="Mężczyzna" active={sex === 'male'} onPress={() => {
-                  setSex('male');
-                  setManualKcal('');
-                }} />
-                <Chip label="Kobieta" active={sex === 'female'} onPress={() => {
-                  setSex('female');
-                  setManualKcal('');
-                }} />
+              <View style={styles.segment}>
+                {(['male', 'female'] as const).map((key) => (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: sex === key }}
+                    onPress={() => setSex(key)}
+                    style={[styles.segmentItem, sex === key && styles.segmentOn]}>
+                    <Text style={[styles.segmentText, sex === key && styles.segmentTextOn]}>{key === 'male' ? 'Mężczyzna' : 'Kobieta'}</Text>
+                  </Pressable>
+                ))}
               </View>
-              <View style={styles.row}>
-                <DietField label="WIEK" value={age} onChangeText={(value) => {
-                  setAge(value);
-                  setManualKcal('');
-                }} keyboardType="number-pad" maxLength={3} />
-                <DietField label="WZROST" suffix="cm" value={height} onChangeText={(value) => {
-                  setHeight(value);
-                  setManualKcal('');
-                }} keyboardType="decimal-pad" maxLength={5} />
-                <DietField label="WAGA" suffix="kg" value={weight} onChangeText={(value) => {
-                  setWeight(value);
-                  setManualKcal('');
-                }} keyboardType="decimal-pad" maxLength={5} />
+              <View style={styles.steppers}>
+                <Stepper label="WIEK" value={age} onChange={setAge} step={1} min={13} max={100} />
+                <Stepper label="WZROST" unit="cm" value={height} onChange={setHeight} step={1} min={120} max={230} />
+                <Stepper label="WAGA" unit="kg" value={weight} onChange={setWeight} step={0.5} min={30} max={300} />
               </View>
-              <DietField
-                label="WAGA DOCELOWA (OPCJONALNIE)"
-                suffix="kg"
-                value={targetWeight}
-                onChangeText={setTargetWeight}
-                keyboardType="decimal-pad"
-                maxLength={5}
-              />
-              <Text style={targetWeightInputValid && targetWeightDirectionValid ? dietUi.muted : dietUi.error}>
-                Wpisz 30–300 kg. Przy redukcji waga docelowa powinna być niższa, a przy masie wyższa od aktualnej.
-              </Text>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setEditingTarget(true)}
+                style={[styles.target, !targetValid && styles.targetError]}>
+                <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
+                  <Circle cx={12} cy={12} r={8.5} stroke="#A3E635" strokeWidth={1.8} />
+                  <Circle cx={12} cy={12} r={4.5} stroke="#A3E635" strokeWidth={1.8} />
+                  <Circle cx={12} cy={12} r={1.3} fill="#A3E635" />
+                </Svg>
+                <View style={styles.targetText}>
+                  <Text style={styles.targetTitle}>Waga docelowa</Text>
+                  <Text style={styles.targetHint}>
+                    {targetValid ? 'opcjonalnie · przy redukcji niższa, przy masie wyższa' : goal === 'cut' ? 'przy redukcji musi być niższa od wagi' : goal === 'bulk' ? 'przy masie musi być wyższa od wagi' : 'wpisz 30–300 kg'}
+                  </Text>
+                </View>
+                {editingTarget || targetWeight ? (
+                  <View style={styles.targetInputWrap}>
+                    <TextInput
+                      autoFocus={editingTarget && !targetWeight}
+                      value={targetWeight}
+                      onChangeText={setTargetWeight}
+                      onBlur={() => setEditingTarget(false)}
+                      keyboardType="decimal-pad"
+                      maxLength={5}
+                      placeholder="–"
+                      placeholderTextColor="#4B544D"
+                      selectionColor="#A3E635"
+                      accessibilityLabel="Waga docelowa"
+                      style={styles.targetInput}
+                    />
+                    <Text style={styles.stepperUnit}>kg</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.targetDash}>—</Text>
+                )}
+              </Pressable>
             </ObsidianCard>
 
             <Text style={dietUi.sectionEyebrow}>AKTYWNOŚĆ</Text>
-            <Text style={dietUi.muted}>
-              Podpowiedź z Twojego celu treningów ({weeklyWorkoutGoal}× w tygodniu): {ACTIVITY_LABELS[suggestedActivity].toLowerCase()}.
-            </Text>
-            <View style={dietUi.chips}>
-              {(Object.keys(ACTIVITY_LABELS) as ActivityLevel[]).map((key) => (
-                <Chip key={key} label={ACTIVITY_LABELS[key]} active={activity === key} onPress={() => {
-                  setActivity(key);
-                  setManualKcal('');
-                }} />
-              ))}
+            <View style={styles.activities}>
+              {ACTIVITIES.map((item) => {
+                const on = activity === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    onPress={() => setActivity(item.key)}
+                    style={({ pressed }) => [styles.activity, on && styles.activityOn, pressed && styles.pressed]}>
+                    <LevelBars level={item.level} />
+                    <View style={styles.activityText}>
+                      <View style={styles.activityTitleRow}>
+                        <Text style={styles.activityLabel}>{item.label}</Text>
+                        {item.key === suggestedActivity ? (
+                          <View style={styles.tag}>
+                            <Text style={styles.tagText}>TWÓJ PLAN</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={styles.activityHint}>{item.hint}</Text>
+                    </View>
+                    <Text style={[styles.activityFactor, on && styles.activityFactorOn]}>{item.factor}</Text>
+                  </Pressable>
+                );
+              })}
             </View>
 
-            <ObsidianCard highlighted={Boolean(targets)} contentStyle={styles.card}>
-              <Text style={dietUi.sectionEyebrow}>TWOJE ZAPOTRZEBOWANIE</Text>
-              {profile && targets ? (
-                <>
-                  <View style={styles.stats}>
-                    <View style={styles.stat}>
-                      <Text style={styles.statValue}>{formatKcal(calculateBmr(profile))}</Text>
-                      <Text style={styles.statLabel}>BMR (spoczynek)</Text>
+            <View style={[styles.lip, lipShadow]}>
+              <View style={styles.result}>
+                <View pointerEvents="none" style={styles.topLight} />
+                <Text style={[dietUi.sectionEyebrow, styles.center]}>TWÓJ CEL NA DZIEŃ</Text>
+                {profile && targets && macroKcal ? (
+                  <>
+                    <View style={styles.big}>
+                      <Text style={styles.bigValue}>{formatKcal(targets.kcal)}</Text>
+                      <Text style={styles.bigUnit}>kcal</Text>
                     </View>
-                    <View style={styles.stat}>
-                      <Text style={styles.statValue}>{formatKcal(calculateTdee(profile))}</Text>
-                      <Text style={styles.statLabel}>TDEE (z ruchem)</Text>
+                    <View style={styles.chain}>
+                      <View style={styles.chainItem}>
+                        <Text style={styles.chainValue}>{formatKcal(bmr)}</Text>
+                        <Text style={styles.chainLabel}>BMR</Text>
+                      </View>
+                      <Text style={styles.chainArrow}>→</Text>
+                      <View style={styles.chainItem}>
+                        <Text style={styles.chainValue}>{formatKcal(tdee)}</Text>
+                        <Text style={styles.chainLabel}>z ruchem</Text>
+                      </View>
+                      <Text style={styles.chainArrow}>→</Text>
+                      <View style={styles.chainItem}>
+                        <Text style={styles.chainValue}>
+                          {kcalValue ? 'ręcznie' : activePace ? `${dailyKcalDelta(goal, activePace) > 0 ? '+' : '−'}${Math.abs(dailyKcalDelta(goal, activePace))}` : GOAL_DELTA[goal]}
+                        </Text>
+                        <Text style={styles.chainLabel}>{GOAL_WORD[goal]}</Text>
+                      </View>
                     </View>
-                    <View style={styles.stat}>
-                      <Text style={[styles.statValue, styles.statAccent]}>{formatKcal(targets.kcal)}</Text>
-                      <Text style={styles.statLabel}>cel kcal</Text>
+                    <View style={styles.split}>
+                      <View style={{ flex: macroKcal.protein, backgroundColor: '#4ADE80' }} />
+                      <View style={{ flex: macroKcal.carbs, backgroundColor: '#A3E635' }} />
+                      <View style={{ flex: macroKcal.fat, backgroundColor: '#D9F99D' }} />
                     </View>
-                  </View>
-                  <Text style={dietUi.muted}>
-                    Białko {targets.protein} g · Węgle {targets.carbs} g · Tłuszcze {targets.fat} g
-                  </Text>
-                  {goal !== 'maintain' ? (
-                    <Text style={styles.estimate}>
-                      {goalTimeline
-                        ? `Szacowany czas: ok. ${goalTimeline.weeks.toLocaleString('pl-PL')} tygodni (do ${formatGoalDate(goalTimeline.date)}).`
-                        : 'Dodaj wagę docelową, aby oszacować termin.'}
-                    </Text>
-                  ) : null}
-                  {caloriePlan?.minimumApplied && kcalValue === null ? (
-                    <Text style={styles.warning}>
-                      Wybrane tempo wymagałoby zejścia poniżej BMR. Ograniczyliśmy deficyt, więc rzeczywiste tempo może być wolniejsze.
-                    </Text>
-                  ) : null}
-                </>
-              ) : (
-                <Text style={dietUi.muted}>Uzupełnij wiek (13–100), wzrost (120–230 cm) i wagę (30–300 kg).</Text>
-              )}
-              <DietField
-                label="CEL KCAL (opcjonalnie)"
-                suffix="kcal"
-                value={manualKcal}
-                onChangeText={setManualKcal}
-                keyboardType="number-pad"
-                placeholder="zostaw puste = wyliczony"
-                maxLength={4}
-              />
-              <Text style={dietUi.muted}>Pozostaw puste, aby obliczyć cel automatycznie.</Text>
-            </ObsidianCard>
+                    <View style={styles.legend}>
+                      {([
+                        ['Białko', targets.protein, '#4ADE80'],
+                        ['Węgle', targets.carbs, '#A3E635'],
+                        ['Tłuszcze', targets.fat, '#D9F99D'],
+                      ] as const).map(([label, grams, color]) => (
+                        <View key={label} style={styles.legendItem}>
+                          <View style={styles.legendLabelRow}>
+                            <View style={[styles.legendDot, { backgroundColor: color }]} />
+                            <Text style={styles.legendLabel}>{label}</Text>
+                          </View>
+                          <Text style={styles.legendValue}>{grams} g</Text>
+                        </View>
+                      ))}
+                    </View>
+                  </>
+                ) : (
+                  <Text style={[dietUi.muted, styles.center]}>Uzupełnij wiek (13–100), wzrost (120–230 cm) i wagę (30–300 kg).</Text>
+                )}
+
+                <View style={styles.manual}>
+                  <Text style={styles.manualLabel}>Własny cel kcal</Text>
+                  {editingKcal ? (
+                    <View style={styles.manualInputWrap}>
+                      <TextInput
+                        autoFocus={!manualKcal}
+                        value={manualKcal}
+                        onChangeText={setManualKcal}
+                        keyboardType="number-pad"
+                        maxLength={4}
+                        placeholder="wyliczony"
+                        placeholderTextColor="#4B544D"
+                        selectionColor="#A3E635"
+                        accessibilityLabel="Własny cel kcal"
+                        style={styles.manualInput}
+                      />
+                      <Text style={styles.stepperUnit}>kcal</Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Wróć do wyliczonego celu"
+                        hitSlop={8}
+                        onPress={() => {
+                          setManualKcal('');
+                          setEditingKcal(false);
+                        }}>
+                        <Text style={styles.manualClear}>✕</Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setEditingKcal(true)}>
+                      <Text style={styles.manualLink}>Ustaw ręcznie ›</Text>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            </View>
 
             {error ? <Text style={dietUi.error}>{error}</Text> : null}
             <WorkoutButton label={saving ? 'Zapisuję…' : 'Zapisz cel'} onPress={save} disabled={!profile || saving || !userId} />
-            <Text style={styles.footnote}>
-              Wzór Harrisa–Benedicta. Tempo zmiany masy przeliczane jako 7700 kcal/kg; cel redukcyjny nie spada poniżej BMR.
-              Białko 2,0 g/kg; tłuszcze 25 % kalorii.
-            </Text>
           </>
         )}
       </ScrollView>
@@ -273,14 +570,193 @@ export default function DietProfileScreen() {
 const styles = StyleSheet.create({
   page: { gap: 12, paddingBottom: 40, paddingHorizontal: 16, paddingTop: 12 },
   loading: { marginTop: 40 },
+  center: { textAlign: 'center' },
+  pressed: { opacity: 0.8 },
+
+  goals: { columnGap: 8, flexDirection: 'row' },
+  goalWrap: { borderRadius: 18, flex: 1 },
+  goal: {
+    alignItems: 'center',
+    borderColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 6,
+    paddingBottom: 11,
+    paddingHorizontal: 6,
+    paddingTop: 12,
+  },
+  goalOn: { borderColor: '#A3E635' },
+  goalIcon: { alignItems: 'center', borderRadius: 13, height: 38, justifyContent: 'center', width: 38 },
+  goalIconOff: { backgroundColor: '#0A0D0B', borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1 },
+  goalLabel: { color: '#F5F7F2', fontSize: 13.5, fontWeight: '900' },
+  goalHint: { color: '#7F8983', fontSize: 11, fontWeight: '700' },
+  goalHintOn: { color: '#D9F99D' },
+
   card: { gap: 12, padding: 16 },
-  row: { columnGap: 8, flexDirection: 'row' },
-  stats: { flexDirection: 'row', justifyContent: 'space-between' },
-  stat: { alignItems: 'center', flex: 1 },
-  statValue: { color: '#F5F7F2', fontSize: 20, fontVariant: ['tabular-nums'], fontWeight: '900' },
-  statAccent: { color: '#4ADE80' },
-  statLabel: { color: '#8A948C', fontSize: 10, fontWeight: '800', marginTop: 2 },
-  estimate: { color: '#D9F99D', fontSize: 12, fontWeight: '800', lineHeight: 18 },
-  warning: { color: '#FCD34D', fontSize: 12, lineHeight: 18 },
-  footnote: { color: '#5F6962', fontSize: 11, lineHeight: 16, textAlign: 'center' },
+  paceHead: { alignItems: 'flex-end', flexDirection: 'row', justifyContent: 'space-between' },
+  paceValue: { color: '#F5F7F2', fontSize: 24, fontVariant: ['tabular-nums'], fontWeight: '900', marginTop: 2 },
+  paceBadge: { backgroundColor: 'rgba(163,230,53,0.12)', borderColor: 'rgba(163,230,53,0.4)', borderRadius: 10, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 3 },
+  paceBadgeText: { color: '#D9F99D', fontSize: 11, fontWeight: '900' },
+  paceInfo: { color: '#9AA69F', fontSize: 12.5, fontWeight: '700', lineHeight: 18 },
+  paceNote: { color: '#7F8983', fontSize: 11.5 },
+  paceWarn: { color: '#FBBF24', fontSize: 11.5, fontWeight: '700', lineHeight: 16 },
+  sliderHit: { height: 34, justifyContent: 'center' },
+  sliderTrackWrap: { height: THUMB, justifyContent: 'center' },
+  sliderTrack: { backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 4, height: 8, marginHorizontal: THUMB / 2, overflow: 'hidden' },
+  sliderFill: { borderRadius: 4, height: 8, left: 0, position: 'absolute', top: 0 },
+  sliderStop: { backgroundColor: '#2A322C', borderRadius: 5, height: 10, position: 'absolute', top: THUMB / 2 - 5, width: 10 },
+  sliderStopOn: { backgroundColor: '#06210D' },
+  sliderThumb: {
+    backgroundColor: '#F5F7F2',
+    borderColor: 'rgba(163,230,53,0.45)',
+    borderRadius: THUMB / 2,
+    borderWidth: 4,
+    height: THUMB,
+    position: 'absolute',
+    top: 0,
+    width: THUMB,
+  },
+  sliderTicks: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 },
+  sliderTick: { alignItems: 'center', minWidth: THUMB },
+  sliderTickText: { color: '#5F6962', fontSize: 11, fontWeight: '800' },
+  sliderTickTextOn: { color: '#D9F99D' },
+  segment: {
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderColor: 'rgba(255,255,255,0.07)',
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: 'row',
+    padding: 4,
+  },
+  segmentItem: { alignItems: 'center', borderRadius: 12, flex: 1, height: 36, justifyContent: 'center' },
+  segmentOn: { backgroundColor: '#1A2219', borderColor: 'rgba(163,230,53,0.5)', borderWidth: 1 },
+  segmentText: { color: '#8A948C', fontSize: 13, fontWeight: '800' },
+  segmentTextOn: { color: '#F5F7F2' },
+
+  steppers: { columnGap: 8, flexDirection: 'row' },
+  stepper: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.035)',
+    borderColor: 'rgba(255,255,255,0.07)',
+    borderRadius: 16,
+    borderWidth: 1,
+    flex: 1,
+    gap: 4,
+    paddingBottom: 8,
+    paddingHorizontal: 6,
+    paddingTop: 10,
+  },
+  stepperLabel: { color: '#8A948C', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  stepperValueRow: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'center' },
+  stepperInput: {
+    color: '#F5F7F2',
+    fontSize: 24,
+    fontVariant: ['tabular-nums'],
+    fontWeight: '900',
+    minWidth: 36,
+    padding: 0,
+    textAlign: 'center',
+  },
+  stepperUnit: { color: '#7F8983', fontSize: 11, fontWeight: '800', marginLeft: 2 },
+  stepperButtons: { columnGap: 6, flexDirection: 'row', marginTop: 2 },
+  stepperButton: {
+    alignItems: 'center',
+    backgroundColor: '#0A0D0B',
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 9,
+    borderWidth: 1,
+    height: 28,
+    justifyContent: 'center',
+    width: 32,
+  },
+  stepperButtonText: { color: '#A3E635', fontSize: 16, fontWeight: '900' },
+
+  target: {
+    alignItems: 'center',
+    borderColor: 'rgba(163,230,53,0.3)',
+    borderRadius: 16,
+    borderStyle: 'dashed',
+    borderWidth: 1.5,
+    columnGap: 12,
+    flexDirection: 'row',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  targetError: { borderColor: 'rgba(248,113,113,0.6)' },
+  targetText: { flex: 1, minWidth: 0 },
+  targetTitle: { color: '#F5F7F2', fontSize: 13.5, fontWeight: '800' },
+  targetHint: { color: '#7F8983', fontSize: 11.5 },
+  targetDash: { color: '#D9F99D', fontSize: 18, fontWeight: '900' },
+  targetInputWrap: { alignItems: 'baseline', flexDirection: 'row' },
+  targetInput: { color: '#D9F99D', fontSize: 18, fontWeight: '900', minWidth: 36, padding: 0, textAlign: 'right' },
+
+  activities: { gap: 6 },
+  activity: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderColor: 'rgba(255,255,255,0.07)',
+    borderRadius: 16,
+    borderWidth: 1,
+    columnGap: 12,
+    flexDirection: 'row',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  activityOn: { backgroundColor: 'rgba(163,230,53,0.07)', borderColor: 'rgba(163,230,53,0.7)' },
+  bars: { alignItems: 'flex-end', columnGap: 3, flexDirection: 'row', height: 22, width: 34 },
+  bar: { backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: 2, width: 5 },
+  barOn: { backgroundColor: '#A3E635' },
+  activityText: { flex: 1, minWidth: 0 },
+  activityTitleRow: { alignItems: 'center', columnGap: 6, flexDirection: 'row' },
+  activityLabel: { color: '#F5F7F2', fontSize: 13.5, fontWeight: '800' },
+  activityHint: { color: '#7F8983', fontSize: 11.5 },
+  activityFactor: { color: '#7F8983', fontSize: 11.5, fontWeight: '800' },
+  activityFactorOn: { color: '#D9F99D' },
+  tag: { backgroundColor: '#A3E635', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 },
+  tagText: { color: '#06210D', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.6 },
+
+  // Box „z wargą” – jak podsumowanie na ekranie Dieta.
+  lip: { backgroundColor: '#020302', borderColor: 'rgba(255,255,255,0.07)', borderRadius: 28, borderWidth: 1 },
+  result: { backgroundColor: '#0E120F', borderRadius: 27, gap: 14, marginBottom: 6, overflow: 'hidden', padding: 18 },
+  topLight: { backgroundColor: 'rgba(255,255,255,0.08)', height: 1, left: 20, position: 'absolute', right: 20, top: 0 },
+  big: { alignItems: 'flex-end', columnGap: 6, flexDirection: 'row', justifyContent: 'center' },
+  bigValue: { color: '#4ADE80', fontSize: 46, fontVariant: ['tabular-nums'], fontWeight: '900', letterSpacing: -1, lineHeight: 50 },
+  bigUnit: { color: '#9AA69F', fontSize: 14, fontWeight: '800', marginBottom: 8 },
+  chain: { alignItems: 'center', columnGap: 10, flexDirection: 'row', justifyContent: 'center' },
+  chainItem: { alignItems: 'center' },
+  chainValue: { color: '#F5F7F2', fontSize: 14, fontVariant: ['tabular-nums'], fontWeight: '900' },
+  chainLabel: { color: '#7F8983', fontSize: 11, fontWeight: '700' },
+  chainArrow: { color: '#A3E635', fontSize: 13, fontWeight: '900' },
+  split: { borderRadius: 5, columnGap: 2, flexDirection: 'row', height: 10, overflow: 'hidden' },
+  legend: { columnGap: 8, flexDirection: 'row' },
+  legendItem: { flex: 1 },
+  legendLabelRow: { alignItems: 'center', columnGap: 5, flexDirection: 'row' },
+  legendDot: { borderRadius: 2, height: 8, width: 8 },
+  legendLabel: { color: '#8A948C', fontSize: 11, fontWeight: '700' },
+  legendValue: { color: '#F5F7F2', fontSize: 16, fontVariant: ['tabular-nums'], fontWeight: '900' },
+  manual: {
+    alignItems: 'center',
+    borderTopColor: 'rgba(255,255,255,0.06)',
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingTop: 12,
+  },
+  manualLabel: { color: '#9AA69F', fontSize: 12.5, fontWeight: '700' },
+  manualLink: { color: '#A3E635', fontSize: 12.5, fontWeight: '800' },
+  manualInputWrap: { alignItems: 'center', columnGap: 8, flexDirection: 'row' },
+  manualInput: {
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderColor: 'rgba(163,230,53,0.3)',
+    borderRadius: 10,
+    borderWidth: 1,
+    color: '#F5F7F2',
+    fontSize: 15,
+    fontWeight: '800',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    textAlign: 'right',
+    width: 96,
+  },
+  manualClear: { color: '#7F8983', fontSize: 14, fontWeight: '900' },
 });

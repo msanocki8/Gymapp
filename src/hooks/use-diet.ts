@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAuth } from '@/hooks/use-auth';
+import { calculateBmr, calculateTdee } from '@/lib/nutrition';
 import {
   calculateTargets,
   remaining,
@@ -10,6 +11,7 @@ import {
   type DietProfileInput,
   type MealKey,
 } from '@/lib/nutrition';
+import { withPace } from '@/lib/weight-pace';
 import {
   addEntry,
   cacheOffFood,
@@ -28,7 +30,6 @@ export function useDietDay(dateKey: string) {
   const [profile, setProfile] = useState<DietProfileInput | null>(null);
   const [entries, setEntries] = useState<DietEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isProfileLoading, setIsProfileLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
 
@@ -39,7 +40,6 @@ export function useDietDay(dateKey: string) {
       setIsLoading(true);
       setEntries([]);
     }
-    setIsProfileLoading(true);
     setError(null);
     try {
       const [nextProfile, nextEntries] = await Promise.all([loadDietProfile(userId), loadEntries(userId, dateKey)]);
@@ -49,10 +49,7 @@ export function useDietDay(dateKey: string) {
     } catch (reason) {
       if (id === request.current) setError(reason instanceof Error ? reason.message : 'Nie udało się wczytać diety.');
     } finally {
-      if (id === request.current) {
-        setIsLoading(false);
-        setIsProfileLoading(false);
-      }
+      if (id === request.current) setIsLoading(false);
     }
   }, [userId, dateKey]);
 
@@ -78,7 +75,9 @@ export function useDietDay(dateKey: string) {
   }, [entries]);
 
   const summary = useMemo(() => {
-    const targets = profile ? calculateTargets(profile) : null;
+    const targets = profile
+      ? calculateTargets(withPace(profile, calculateTdee(profile), calculateBmr(profile)))
+      : null;
     const eaten = sumMacros(entries);
     return {
       targets,
@@ -88,7 +87,7 @@ export function useDietDay(dateKey: string) {
     };
   }, [profile, entries]);
 
-  return { userId, profile, entries, isLoading, isProfileLoading, error, reload, remove, ...summary };
+  return { userId, profile, entries, isLoading, error, reload, remove, ...summary };
 }
 
 export async function addFoodToDay(userId: string, input: { dateKey: string; meal: MealKey; food: FoodItem; grams: number }) {

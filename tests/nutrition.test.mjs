@@ -3,12 +3,9 @@ import assert from 'node:assert/strict';
 
 import {
   calculateBmr,
-  calculateGoalCalorieTarget,
-  calculateGoalTimeline,
   calculateTargets,
   calculateTdee,
   formatDayLabel,
-  parseNumericInput,
   parseGrams,
   remaining,
   scaleNutrients,
@@ -19,47 +16,23 @@ import {
 
 const profile = { sex: 'male', age: 25, heightCm: 180, weightKg: 80, activity: 'moderate', goal: 'maintain' };
 
-test('BMR (Harris–Benedict) and TDEE', () => {
-  assert.equal(calculateBmr(profile), 1882);
-  assert.equal(calculateBmr({ ...profile, sex: 'female' }), 1637);
-  assert.equal(calculateTdee(profile), 2917);
+test('BMR (Mifflin–St Jeor) and TDEE', () => {
+  assert.equal(calculateBmr(profile), 1805); // 800 + 1125 - 125 + 5
+  assert.equal(calculateBmr({ ...profile, sex: 'female' }), 1639);
+  assert.equal(calculateTdee(profile), 2798); // 1805 * 1.55
 });
 
-test('targets use the selected weekly pace, a BMR floor, protein 2 g/kg, and fat 25 %', () => {
+test('targets: kcal by goal, protein g/kg, fat 25 %, carbs = rest', () => {
   const maintain = calculateTargets(profile);
-  assert.deepEqual(maintain, { kcal: 2917, protein: 160, carbs: 387, fat: 81 });
-  const slowCut = calculateTargets({ ...profile, goal: 'cut', weightChangeRateKgPerWeek: 0.25 });
-  assert.equal(slowCut.kcal, 2642);
-  const cut = calculateTargets({ ...profile, goal: 'cut', weightChangeRateKgPerWeek: 0.5 });
-  assert.equal(cut.kcal, 2367);
+  assert.deepEqual(maintain, { kcal: 2800, protein: 144, carbs: 381, fat: 78 });
+  const cut = calculateTargets({ ...profile, goal: 'cut' });
+  assert.equal(cut.kcal, 2380);
   assert.equal(cut.protein, 160);
-  const bulk = calculateTargets({ ...profile, goal: 'bulk', weightChangeRateKgPerWeek: 0.5 });
-  assert.equal(bulk.kcal, 3467);
-  assert.equal(bulk.protein, 160);
-  const fastCutProfile = { ...profile, goal: 'cut', weightChangeRateKgPerWeek: 1 };
-  assert.deepEqual(calculateGoalCalorieTarget(fastCutProfile), { kcal: 1882, minimumApplied: true });
   const manual = calculateTargets({ ...profile, kcalTarget: 2000, proteinTarget: 170 });
   assert.equal(manual.kcal, 2000);
   assert.equal(manual.protein, 170);
   assert.equal(manual.fat, 56);
   assert.equal(manual.carbs, 204);
-});
-
-test('goal timeline estimates weeks and a local calendar date from the selected pace', () => {
-  const timeline = calculateGoalTimeline(
-    { goal: 'cut', weightKg: 80, targetWeightKg: 70 },
-    0.5,
-    new Date(2026, 11, 1, 12),
-  );
-  assert.deepEqual(timeline, { weeks: 20, date: '2027-04-20' });
-  assert.equal(calculateGoalTimeline({ goal: 'cut', weightKg: 80, targetWeightKg: 85 }, 0.5), null);
-  assert.equal(calculateGoalTimeline({ goal: 'maintain', weightKg: 80, targetWeightKg: 70 }, 0.5), null);
-});
-
-test('numeric input accepts comma decimals and rejects empty or malformed values', () => {
-  assert.equal(parseNumericInput(' 72,5 '), 72.5);
-  assert.equal(parseNumericInput(''), null);
-  assert.equal(parseNumericInput('abc'), null);
 });
 
 test('scaling per 100 g and summing', () => {
