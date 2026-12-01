@@ -1,15 +1,17 @@
 /**
  * Czyste obliczenia modułu Dieta (bez React Native) – testy w tests/nutrition.test.mjs.
- * BMR: Harris–Benedict. TDEE: BMR × współczynnik aktywności. Cel: redukcja −500 kcal, masa +300 kcal.
+ * BMR: Harris–Benedict. TDEE: BMR × współczynnik aktywności. Tempo zmiany masy przelicza się przez 7700 kcal/kg.
  */
 
 export type Sex = 'male' | 'female';
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
 export type DietGoal = 'cut' | 'maintain' | 'bulk';
+export type WeightChangeRate = 0.25 | 0.5 | 1;
 export type MealKey = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 
 export type Macros = { kcal: number; protein: number; carbs: number; fat: number };
 export type Per100 = Macros;
+export type GoalTimeline = { weeks: number; date: string };
 
 export type DietProfileInput = {
   sex: Sex;
@@ -17,6 +19,9 @@ export type DietProfileInput = {
   heightCm: number;
   weightKg: number;
   targetWeightKg?: number | null;
+  weightChangeRateKgPerWeek?: WeightChangeRate | null;
+  estimatedGoalWeeks?: number | null;
+  estimatedGoalDate?: string | null;
   activity: ActivityLevel;
   goal: DietGoal;
   kcalTarget?: number | null;
@@ -54,8 +59,17 @@ export const GOAL_LABELS: Record<DietGoal, string> = {
   bulk: 'Masa',
 };
 
-const GOAL_ADJUSTMENT: Record<DietGoal, number> = { cut: -500, maintain: 0, bulk: 300 };
 const FAT_SHARE = 0.25;
+const DEFAULT_WEIGHT_CHANGE_RATE: WeightChangeRate = 0.5;
+
+export const WEIGHT_CHANGE_RATE_OPTIONS: {
+  value: WeightChangeRate;
+  label: string;
+}[] = [
+  { value: 0.25, label: 'Wolno i bezpiecznie · 0,25 kg/tydz.' },
+  { value: 0.5, label: 'Optymalnie / zalecane · 0,5 kg/tydz.' },
+  { value: 1, label: 'Szybko · 1 kg/tydz.' },
+];
 
 export const ZERO: Macros = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
 
@@ -84,9 +98,40 @@ export function calculateTdee(profile: Pick<DietProfileInput, 'sex' | 'age' | 'h
   return Math.round(calculateBmrValue(profile) * ACTIVITY_FACTORS[profile.activity]);
 }
 
-/** Dzienne cele: korekta kcal wg celu, białko 2 g/kg, tłuszcz 25 % kcal, reszta węgle. Ręczne cele mają pierwszeństwo. */
+export function calculateGoalCalorieTarget(
+  profile: DietProfileInput,
+  rate: WeightChangeRate = profile.weightChangeRateKgPerWeek ?? DEFAULT_WEIGHT_CHANGE_RATE,
+) {
+  const tdee = calculateTdee(profile);
+  if (profile.goal === 'maintain') return { kcal: tdee, minimumApplied: false };
+
+  const modifier = (rate * 7700) / 7;
+  const proposed = Math.round(profile.goal === 'cut' ? tdee - modifier : tdee + modifier);
+  const minimum = Math.max(calculateBmr(profile), 800);
+  return {
+    kcal: Math.max(proposed, minimum),
+    minimumApplied: profile.goal === 'cut' && proposed < minimum,
+  };
+}
+
+export function calculateGoalTimeline(
+  profile: Pick<DietProfileInput, 'goal' | 'weightKg' | 'targetWeightKg'>,
+  rate: WeightChangeRate,
+  startDate = new Date(),
+): GoalTimeline | null {
+  const targetWeight = profile.targetWeightKg;
+  if (profile.goal === 'maintain' || targetWeight == null) return null;
+  if (profile.goal === 'cut' ? targetWeight >= profile.weightKg : targetWeight <= profile.weightKg) return null;
+
+  const weeks = Math.abs(profile.weightKg - targetWeight) / rate;
+  const targetDate = new Date(startDate);
+  targetDate.setDate(targetDate.getDate() + Math.ceil(weeks * 7));
+  return { weeks: Math.round(weeks * 100) / 100, date: toLocalDateKey(targetDate) };
+}
+
+/** Dzienne cele: tempo × 7700 kcal/kg, białko 2 g/kg, tłuszcz 25 % kcal, reszta węgle. Ręczne cele mają pierwszeństwo. */
 export function calculateTargets(profile: DietProfileInput): Macros {
-  const kcal = profile.kcalTarget ?? Math.max(0, calculateTdee(profile) + GOAL_ADJUSTMENT[profile.goal]);
+  const kcal = profile.kcalTarget ?? calculateGoalCalorieTarget(profile).kcal;
   const protein = profile.proteinTarget ?? Math.round(profile.weightKg * 2);
   const fat = profile.fatTarget ?? Math.round((kcal * FAT_SHARE) / 9);
   const carbs = profile.carbsTarget ?? Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));

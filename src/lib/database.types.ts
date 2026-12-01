@@ -147,6 +147,9 @@ export type Database = {
           height_cm: number;
           weight_kg: number;
           target_weight_kg: number | null;
+          weight_change_rate_kg_per_week: 0.25 | 0.5 | 1 | null;
+          estimated_goal_weeks: number | null;
+          estimated_goal_date: string | null;
           activity: 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
           goal: 'cut' | 'maintain' | 'bulk';
           kcal_target: number | null;
@@ -162,6 +165,9 @@ export type Database = {
           height_cm: number;
           weight_kg: number;
           target_weight_kg?: number | null;
+          weight_change_rate_kg_per_week?: 0.25 | 0.5 | 1 | null;
+          estimated_goal_weeks?: number | null;
+          estimated_goal_date?: string | null;
           activity: 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
           goal: 'cut' | 'maintain' | 'bulk';
           kcal_target?: number | null;

@@ -16,12 +16,16 @@ import { Chip, DietField, dietUi } from '@/components/diet/diet-ui';
 import { formatKcal } from '@/components/diet/diet-summary-card';
 import {
   calculateBmr,
+  calculateGoalCalorieTarget,
+  calculateGoalTimeline,
   calculateTargets,
   calculateTdee,
   parseNumericInput,
   type DietGoal,
   type DietProfileInput,
   type Sex,
+  type WeightChangeRate,
+  WEIGHT_CHANGE_RATE_OPTIONS,
 } from '@/lib/nutrition';
 
 type Props = {
@@ -37,10 +41,20 @@ const GOALS: { key: DietGoal; label: string }[] = [
   { key: 'bulk', label: 'Masa' },
 ];
 
+function formatGoalDate(dateKey: string) {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('pl-PL', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
 export function DietGoalSetupModal({ blurTarget, visible, onDismiss, onSave }: Props) {
   const insets = useSafeAreaInsets();
   const [sex, setSex] = useState<Sex | null>(null);
   const [goal, setGoal] = useState<DietGoal | null>(null);
+  const [weightChangeRate, setWeightChangeRate] = useState<WeightChangeRate>(0.5);
   const [age, setAge] = useState('');
   const [height, setHeight] = useState('');
   const [weight, setWeight] = useState('');
@@ -59,6 +73,12 @@ export function DietGoalSetupModal({ blurTarget, visible, onDismiss, onSave }: P
       && targetWeightValue <= 300
       && (goal !== 'cut' || weightValue === null || targetWeightValue < weightValue)
       && (goal !== 'bulk' || weightValue === null || targetWeightValue > weightValue));
+  const goalTimeline = goal && goal !== 'maintain' && weightValue !== null && targetWeightValue !== null
+    ? calculateGoalTimeline(
+      { goal, weightKg: weightValue, targetWeightKg: targetWeightValue },
+      weightChangeRate,
+    )
+    : null;
 
   const profile: DietProfileInput | null = sex !== null
     && goal !== null
@@ -80,12 +100,16 @@ export function DietGoalSetupModal({ blurTarget, visible, onDismiss, onSave }: P
       heightCm: heightValue,
       weightKg: weightValue,
       targetWeightKg: targetWeightValue,
+      weightChangeRateKgPerWeek: goal === 'maintain' ? null : weightChangeRate,
+      estimatedGoalWeeks: goalTimeline?.weeks ?? null,
+      estimatedGoalDate: goalTimeline?.date ?? null,
       activity: 'moderate',
     }
     : null;
   const targets = profile ? calculateTargets(profile) : null;
   const bmr = profile ? calculateBmr(profile) : null;
   const tdee = profile ? calculateTdee(profile) : null;
+  const caloriePlan = profile ? calculateGoalCalorieTarget(profile) : null;
 
   function getValidationError() {
     if (!sex) return 'Wybierz płeć, aby obliczyć zapotrzebowanie.';
@@ -277,6 +301,24 @@ export function DietGoalSetupModal({ blurTarget, visible, onDismiss, onSave }: P
                     />
                   ))}
                 </View>
+                {goal && goal !== 'maintain' ? (
+                  <View style={styles.section}>
+                    <Text style={styles.label}>TEMPO ZMIANY MASY</Text>
+                    <View style={dietUi.chips}>
+                      {WEIGHT_CHANGE_RATE_OPTIONS.map((option) => (
+                        <Chip
+                          key={option.value}
+                          label={option.label}
+                          active={weightChangeRate === option.value}
+                          onPress={() => {
+                            setWeightChangeRate(option.value);
+                            setError(null);
+                          }}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
                 <DietField
                   label="WAGA DOCELOWA (OPCJONALNIE)"
                   suffix="kg"
@@ -301,11 +343,24 @@ export function DietGoalSetupModal({ blurTarget, visible, onDismiss, onSave }: P
                     <Text style={styles.macro}>Węgle {targets.carbs} g</Text>
                     <Text style={styles.macro}>Tłuszcze {targets.fat} g</Text>
                   </View>
+                  {goal && goal !== 'maintain' ? (
+                    <Text style={styles.estimate}>
+                      {goalTimeline
+                        ? `Szacowany czas: ok. ${goalTimeline.weeks.toLocaleString('pl-PL')} tygodni (do ${formatGoalDate(goalTimeline.date)}).`
+                        : 'Podaj prawidłową wagę docelową, aby oszacować termin.'}
+                    </Text>
+                  ) : null}
                 </View>
               ) : null}
 
+              {caloriePlan?.minimumApplied ? (
+                <Text style={styles.warning}>
+                  Wybrane tempo wymagałoby zejścia poniżej BMR. Ograniczyliśmy deficyt, aby cel nie spadł poniżej BMR
+                  (ani minimalnego zakresu zapisu 800 kcal); rzeczywiste tempo może być wolniejsze.
+                </Text>
+              ) : null}
               <Text style={styles.disclaimer}>
-                Szacunek: Harris–Benedict, umiarkowana aktywność (1,55), białko 2 g/kg i tłuszcze 25% kalorii.
+                Szacunek: Harris–Benedict, umiarkowana aktywność (1,55), 7700 kcal/kg, białko 2 g/kg i tłuszcze 25% kalorii.
                 To nie jest porada medyczna.
               </Text>
               {error ? <Text accessibilityRole="alert" style={dietUi.error}>{error}</Text> : null}
@@ -382,6 +437,8 @@ const styles = StyleSheet.create({
   calorieLabel: { color: '#8F9B91', fontSize: 11 },
   macros: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   macro: { color: '#E3EAE4', fontSize: 11, fontWeight: '700' },
+  estimate: { color: '#D9F99D', fontSize: 12, fontWeight: '800', lineHeight: 18 },
+  warning: { color: '#FCD34D', fontSize: 12, lineHeight: 18 },
   disclaimer: { color: '#778279', fontSize: 10, lineHeight: 15 },
   saveButton: {
     alignItems: 'center',

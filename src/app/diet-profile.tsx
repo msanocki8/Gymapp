@@ -12,6 +12,8 @@ import {
   ACTIVITY_LABELS,
   activityFromWeeklyGoal,
   calculateBmr,
+  calculateGoalCalorieTarget,
+  calculateGoalTimeline,
   calculateTargets,
   calculateTdee,
   GOAL_LABELS,
@@ -20,8 +22,19 @@ import {
   type DietGoal,
   type DietProfileInput,
   type Sex,
+  type WeightChangeRate,
+  WEIGHT_CHANGE_RATE_OPTIONS,
 } from '@/lib/nutrition';
 import { loadDietProfile } from '@/services/diet-repository';
+
+function formatGoalDate(dateKey: string) {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('pl-PL', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
 
 export default function DietProfileScreen() {
   const router = useRouter();
@@ -35,6 +48,7 @@ export default function DietProfileScreen() {
   const [height, setHeight] = useState('');
   const [weight, setWeight] = useState('');
   const [targetWeight, setTargetWeight] = useState('');
+  const [weightChangeRate, setWeightChangeRate] = useState<WeightChangeRate>(0.5);
   const [activity, setActivity] = useState<ActivityLevel>(suggestedActivity);
   const [goal, setGoal] = useState<DietGoal>('maintain');
   const [manualKcal, setManualKcal] = useState('');
@@ -51,6 +65,7 @@ export default function DietProfileScreen() {
         setHeight(String(profile.heightCm));
         setWeight(String(profile.weightKg));
         setTargetWeight(profile.targetWeightKg == null ? '' : String(profile.targetWeightKg));
+        setWeightChangeRate(profile.weightChangeRateKgPerWeek ?? 0.5);
         setActivity(profile.activity);
         setGoal(profile.goal);
         setManualKcal(profile.kcalTarget ? String(profile.kcalTarget) : '');
@@ -76,6 +91,9 @@ export default function DietProfileScreen() {
     weightValue !== null && weightValue >= 30 && weightValue <= 300 &&
     targetWeightInputValid && targetWeightDirectionValid &&
     kcalInputValid;
+  const goalTimeline = weightValue !== null && targetWeightValue !== null
+    ? calculateGoalTimeline({ goal, weightKg: weightValue, targetWeightKg: targetWeightValue }, weightChangeRate)
+    : null;
 
   const profile: DietProfileInput | null = valid
     ? {
@@ -84,12 +102,16 @@ export default function DietProfileScreen() {
       heightCm: heightValue!,
       weightKg: weightValue!,
       targetWeightKg: targetWeightValue,
+      weightChangeRateKgPerWeek: goal === 'maintain' ? null : weightChangeRate,
+      estimatedGoalWeeks: goalTimeline?.weeks ?? null,
+      estimatedGoalDate: goalTimeline?.date ?? null,
       activity,
       goal,
       kcalTarget: kcalValue,
     }
     : null;
   const targets = profile ? calculateTargets(profile) : null;
+  const caloriePlan = profile ? calculateGoalCalorieTarget(profile) : null;
 
   const save = async () => {
     if (!userId || !profile) return;
@@ -121,6 +143,19 @@ export default function DietProfileScreen() {
                 }} />
               ))}
             </View>
+            {goal !== 'maintain' ? (
+              <>
+                <Text style={dietUi.sectionEyebrow}>TEMPO ZMIANY MASY</Text>
+                <View style={dietUi.chips}>
+                  {WEIGHT_CHANGE_RATE_OPTIONS.map((option) => (
+                    <Chip key={option.value} label={option.label} active={weightChangeRate === option.value} onPress={() => {
+                      setWeightChangeRate(option.value);
+                      setManualKcal('');
+                    }} />
+                  ))}
+                </View>
+              </>
+            ) : null}
 
             <ObsidianCard contentStyle={styles.card}>
               <View style={dietUi.chips}>
@@ -194,6 +229,18 @@ export default function DietProfileScreen() {
                   <Text style={dietUi.muted}>
                     Białko {targets.protein} g · Węgle {targets.carbs} g · Tłuszcze {targets.fat} g
                   </Text>
+                  {goal !== 'maintain' ? (
+                    <Text style={styles.estimate}>
+                      {goalTimeline
+                        ? `Szacowany czas: ok. ${goalTimeline.weeks.toLocaleString('pl-PL')} tygodni (do ${formatGoalDate(goalTimeline.date)}).`
+                        : 'Dodaj wagę docelową, aby oszacować termin.'}
+                    </Text>
+                  ) : null}
+                  {caloriePlan?.minimumApplied && kcalValue === null ? (
+                    <Text style={styles.warning}>
+                      Wybrane tempo wymagałoby zejścia poniżej BMR. Ograniczyliśmy deficyt, więc rzeczywiste tempo może być wolniejsze.
+                    </Text>
+                  ) : null}
                 </>
               ) : (
                 <Text style={dietUi.muted}>Uzupełnij wiek (13–100), wzrost (120–230 cm) i wagę (30–300 kg).</Text>
@@ -213,7 +260,8 @@ export default function DietProfileScreen() {
             {error ? <Text style={dietUi.error}>{error}</Text> : null}
             <WorkoutButton label={saving ? 'Zapisuję…' : 'Zapisz cel'} onPress={save} disabled={!profile || saving || !userId} />
             <Text style={styles.footnote}>
-              Wzór Harrisa–Benedicta. Redukcja −500 kcal, masa +300 kcal względem TDEE; białko 2,0 g/kg; tłuszcze 25 % kalorii.
+              Wzór Harrisa–Benedicta. Tempo zmiany masy przeliczane jako 7700 kcal/kg; cel redukcyjny nie spada poniżej BMR.
+              Białko 2,0 g/kg; tłuszcze 25 % kalorii.
             </Text>
           </>
         )}
@@ -232,5 +280,7 @@ const styles = StyleSheet.create({
   statValue: { color: '#F5F7F2', fontSize: 20, fontVariant: ['tabular-nums'], fontWeight: '900' },
   statAccent: { color: '#4ADE80' },
   statLabel: { color: '#8A948C', fontSize: 10, fontWeight: '800', marginTop: 2 },
+  estimate: { color: '#D9F99D', fontSize: 12, fontWeight: '800', lineHeight: 18 },
+  warning: { color: '#FCD34D', fontSize: 12, lineHeight: 18 },
   footnote: { color: '#5F6962', fontSize: 11, lineHeight: 16, textAlign: 'center' },
 });
