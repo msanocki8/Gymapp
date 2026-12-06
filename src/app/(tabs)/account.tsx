@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
@@ -11,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGymApp } from '@/hooks/use-gym-app';
 import { getAiCoachApiKey, removeAiCoachApiKey, saveAiCoachApiKey } from '@/services/ai-coach-key-storage';
 import { countWorkoutsThisWeek, MAX_WEEKLY_WORKOUT_GOAL, MIN_WEEKLY_WORKOUT_GOAL } from '@/lib/workout-goal';
+import { readTrainingPreferences, TRAINING_GOALS, TRAINING_LEVELS, TRAINING_LOCATIONS } from '@/lib/training-preferences';
 
 export default function AccountScreen() {
   const insets = useSafeAreaInsets();
@@ -31,6 +33,9 @@ export default function AccountScreen() {
     user?.id && savedAiCoachKey?.userId === user.id && savedAiCoachKey.exists,
   );
   const completedThisWeek = Math.min(countWorkoutsThisWeek(sessions), weeklyWorkoutGoal);
+  const { goal, level, location } = readTrainingPreferences(user?.user_metadata.training_preferences);
+  const trainingDetails = [level && TRAINING_LEVELS[level], location && TRAINING_LOCATIONS[location]]
+    .filter(Boolean).join(' · ');
 
   useEffect(() => {
     let isMounted = true;
@@ -306,6 +311,17 @@ export default function AccountScreen() {
               />
             </View>
           </GlassPanel>
+          <Link href={{ pathname: '/onboarding', params: { mode: 'edit' } }} asChild>
+            <Pressable className="mt-4 min-h-14 flex-row items-center gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 active:opacity-75">
+              <View className="flex-1 gap-1">
+                <Text className="text-sm font-bold text-white">Profil treningowy</Text>
+                <Text className="text-xs leading-5 text-white/60">
+                  {goal ? [TRAINING_GOALS[goal], trainingDetails].filter(Boolean).join(' · ') : 'Ustaw cel, doświadczenie i miejsce treningu'}
+                </Text>
+              </View>
+              <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={16} tintColor="#83F3C0" />
+            </Pressable>
+          </Link>
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ disabled: signingOut }}

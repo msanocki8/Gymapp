@@ -63,7 +63,7 @@ Deno.serve(async (request: Request) => {
     email,
     password,
     email_confirm: true,
-    user_metadata: { nick },
+    user_metadata: { nick, onboarding_pending: true },
   });
 
   if (error) {

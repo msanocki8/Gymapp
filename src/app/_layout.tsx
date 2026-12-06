@@ -35,6 +35,8 @@ function AppNavigator() {
   const searchParams = useGlobalSearchParams<{ returnTo?: string | string[] }>();
   const rootSegment: string = segments[0] ?? '';
   const isPublicShareRoute = rootSegment === 'share';
+  const needsOnboarding = session?.user.user_metadata.onboarding_pending === true;
+  const isOnboardingRoute = rootSegment === 'onboarding';
   const routeIsAllowed = isPublicShareRoute || (session
     ? rootSegment !== '(auth)' && rootSegment !== 'index'
     : rootSegment === '(auth)');
@@ -46,6 +48,11 @@ function AppNavigator() {
         <Text className="mt-3 text-sm text-white/60">Sprawdzanie sesji…</Text>
       </View>
     );
+  }
+
+  if (needsOnboarding && !isOnboardingRoute && !isPublicShareRoute) {
+    const returnTo = getSafeShareReturnTo(searchParams.returnTo);
+    return <Redirect href={{ pathname: '/onboarding', params: returnTo ? { returnTo } : {} }} />;
   }
 
   if (!routeIsAllowed) {
@@ -79,6 +86,7 @@ function AppNavigator() {
         }}
       />
       <Stack.Screen name="index" />
+      <Stack.Screen name="onboarding" />
       <Stack.Screen name="history-calendar" />
       <Stack.Screen name="workout-flow" />
       <Stack.Screen name="create-workout" />

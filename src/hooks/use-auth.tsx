@@ -10,6 +10,7 @@ import {
 import type { Session, User } from '@supabase/supabase-js';
 
 import { requireSupabase, supabaseConfigured } from '@/lib/supabase';
+import type { TrainingPreferences } from '@/lib/training-preferences';
 import {
   DEFAULT_WEEKLY_WORKOUT_GOAL,
   isValidWeeklyWorkoutGoal,
@@ -29,6 +30,8 @@ type AuthContextValue = {
   signOut: () => Promise<void>;
   updateNick: (nick: string) => Promise<void>;
   setWeeklyWorkoutGoal: (goal: number) => Promise<void>;
+  saveTrainingPreferences: (preferences: TrainingPreferences, weeklyGoal: number) => Promise<void>;
+  finishOnboarding: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -119,24 +122,36 @@ export function AuthProvider({ children }: PropsWithChildren) {
     ? session.user.user_metadata.weekly_workout_goal
     : DEFAULT_WEEKLY_WORKOUT_GOAL;
 
-  const setWeeklyWorkoutGoal = useCallback(async (goal: number) => {
-    if (!isValidWeeklyWorkoutGoal(goal)) {
+  const updatePreferences = useCallback(async (preferences: {
+    weekly_workout_goal?: number;
+    training_preferences?: TrainingPreferences;
+    onboarding_pending?: false;
+  }) => {
+    const currentUserId = session?.user.id;
+    if (!currentUserId) throw new Error('Zaloguj się, aby zapisać ustawienia.');
+
+    const goal = preferences.weekly_workout_goal;
+    if (goal !== undefined && !isValidWeeklyWorkoutGoal(goal)) {
       throw new Error(`Cel treningowy musi wynosić od ${MIN_WEEKLY_WORKOUT_GOAL} do ${MAX_WEEKLY_WORKOUT_GOAL} treningów tygodniowo.`);
     }
 
-    const currentUserId = session?.user.id;
-    if (!currentUserId) throw new Error('Zaloguj się, aby zapisać cel treningowy.');
-
-    const { data, error } = await requireSupabase().auth.updateUser({
-      data: { weekly_workout_goal: goal },
-    });
-    if (error) throw new Error(`Nie udało się zapisać celu treningowego: ${error.message}`);
-    if (!data.user) throw new Error('Nie udało się odczytać zaktualizowanego celu treningowego.');
+    const { data, error } = await requireSupabase().auth.updateUser({ data: preferences });
+    if (error) throw new Error(`Nie udało się zapisać ustawień: ${error.message}`);
+    if (!data.user) throw new Error('Nie udało się odczytać zapisanych ustawień.');
 
     setSession((current) => current?.user.id === currentUserId
       ? { ...current, user: data.user }
       : current);
   }, [session?.user.id]);
+
+  const setWeeklyWorkoutGoal = useCallback((goal: number) =>
+    updatePreferences({ weekly_workout_goal: goal }), [updatePreferences]);
+
+  const saveTrainingPreferences = useCallback((preferences: TrainingPreferences, weeklyGoal: number) =>
+    updatePreferences({ training_preferences: preferences, weekly_workout_goal: weeklyGoal }), [updatePreferences]);
+
+  const finishOnboarding = useCallback(() =>
+    updatePreferences({ onboarding_pending: false }), [updatePreferences]);
 
   const updateNick = useCallback(async (nick: string) => {
     if (!isValidNick(nick)) {
@@ -171,7 +186,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
     signOut,
     updateNick,
     setWeeklyWorkoutGoal,
-  }), [session, isLoading, configurationError, sessionError, weeklyWorkoutGoal, signIn, signUp, signOut, updateNick, setWeeklyWorkoutGoal]);
+    saveTrainingPreferences,
+    finishOnboarding,
+  }), [session, isLoading, configurationError, sessionError, weeklyWorkoutGoal, signIn, signUp, signOut, updateNick, setWeeklyWorkoutGoal, saveTrainingPreferences, finishOnboarding]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
