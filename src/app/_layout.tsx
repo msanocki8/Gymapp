@@ -12,6 +12,7 @@ import { WorkoutDynamicIsland } from '@/components/workout-dynamic-island';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
 import { GymAppProvider } from '@/hooks/use-gym-app';
 import { getSafeShareReturnTo } from '@/lib/auth-return-to';
+import { useCustomExercisesSync } from '@/lib/custom-exercise-store';
 import { WebSafeAreaInsets } from '@/lib/web-safe-area';
 
 void SplashScreen.preventAutoHideAsync().catch((error: unknown) => {
@@ -31,6 +32,7 @@ function LaunchGate() {
 
 function AppNavigator() {
   const { session, isLoading } = useAuth();
+  useCustomExercisesSync(session?.user?.id);
   const segments = useSegments();
   const searchParams = useGlobalSearchParams<{ returnTo?: string | string[] }>();
   const rootSegment: string = segments[0] ?? '';

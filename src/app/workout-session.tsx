@@ -29,6 +29,7 @@ import { exerciseLibrary, Exercise } from '@/constants/exercise-library';
 import { WorkoutExerciseConfig, WorkoutPlan, useGymApp } from '@/hooks/use-gym-app';
 import { activeWorkout } from '@/lib/active-workout-store';
 import { AnalysisPeriod, areAllSetsCompleted, calculateMuscleVolume, getLocalWeekKey, VolumeExercise } from '@/lib/muscle-volume';
+import { trackingLabelsFor, useCustomExercises } from '@/lib/custom-exercise-store';
 
 const DEFAULT_SETS_PER_EXERCISE = 3;
 const DEFAULT_REST_SECONDS = 90;
@@ -276,6 +277,7 @@ function createSessionDraft(plan: { id: string; exercises: string[]; exerciseCon
 }
 
 export default function WorkoutSessionScreen() {
+  const { items: savedCustomExercises } = useCustomExercises();
   const { height: windowHeight } = useWindowDimensions();
   const router = useRouter();
   const { planId, quick } = useLocalSearchParams<{ planId?: string; quick?: string }>();
@@ -651,13 +653,14 @@ export default function WorkoutSessionScreen() {
     return { byId, byName };
   }, [sessions]);
   const volumeExercises = useMemo<VolumeExercise[]>(() => exerciseConfigs.map((config, exerciseIndex) => ({
-    exerciseId: config.exerciseId ?? exerciseLibrary.find((exercise) => exercise.name === config.name)?.id,
+    exerciseId: config.exerciseId ?? savedCustomExercises.find((exercise) => exercise.name === config.name)?.id
+      ?? exerciseLibrary.find((exercise) => exercise.name === config.name)?.id,
     name: config.name,
     sets: config.sets.map((set, setIndex) => ({
       status: setStatuses[exerciseIndex]?.[setIndex] ?? 'pending',
       reps: set.reps,
     })),
-  })), [exerciseConfigs, setStatuses]);
+  })), [savedCustomExercises, exerciseConfigs, setStatuses]);
   const historicalSessions = useMemo(() => sessions.map((session) => ({
     completedAt: session.completedAt,
     exercisePerformance: session.exercisePerformance?.map((exercise) => ({
@@ -680,6 +683,8 @@ export default function WorkoutSessionScreen() {
     timeZone: localTimeZone,
   }), [volumeExercises, historicalSessions, analysisWeekKey, localTimeZone]);
   const muscleVolumes = analysisPeriod === 'session' ? sessionMuscleVolumes : weeklyMuscleVolumes;
+  const keypadConfig = keypadTarget ? exerciseConfigs[keypadTarget.exerciseIndex] : undefined;
+  const keypadLabels = trackingLabelsFor(keypadConfig?.exerciseId);
   const muscleSheetContent = (
     <MuscleVolumePanel
       volumes={muscleVolumes}
@@ -766,13 +771,14 @@ export default function WorkoutSessionScreen() {
   }
 
   function addExercise(exercise: Exercise) {
-    if (exerciseConfigs.some((config) => config.name === exercise.name)) return;
     const sets = Array.from({ length: DEFAULT_SETS_PER_EXERCISE }, () => ({
       weight: '',
       reps: '',
       previous: '—',
     }));
-    updateDraft((current) => ({
+    updateDraft((current) => current.exerciseConfigs.some((config) => config.exerciseId
+      ? config.exerciseId === exercise.id
+      : config.name === exercise.name) ? current : ({
       ...current,
       exerciseConfigs: [...current.exerciseConfigs, {
         name: exercise.name,
@@ -839,8 +845,8 @@ export default function WorkoutSessionScreen() {
 
   function openExerciseDetails(exerciseIndex: number) {
     const config = exerciseConfigs[exerciseIndex];
-    const exercise = exerciseLibrary.find((item) =>
-      item.id === config?.exerciseId || item.name === config?.name)
+    const exercise = exerciseLibrary.find((item) => item.id === config?.exerciseId)
+      ?? exerciseLibrary.find((item) => item.name === config?.name)
       ?? exerciseLibrary.find((item) => item.id === exerciseAliases[config?.name ?? ''])
       ?? customExercises.find((item) => item.id === config?.exerciseId || item.name === config?.name);
     setSelectedDetail(exercise ?? {
@@ -1208,6 +1214,7 @@ export default function WorkoutSessionScreen() {
             const currentExerciseId = exerciseConfig.exerciseId
               ?? exerciseLibrary.find((item) => item.name === exercise)?.id
               ?? exerciseAliases[exercise];
+            const labels = trackingLabelsFor(currentExerciseId);
             const previousByName = previousPerformanceByExercise.byName.get(exercise.trim().toLocaleLowerCase('pl-PL'));
             const previousById = currentExerciseId
               ? previousPerformanceByExercise.byId.get(currentExerciseId)
@@ -1318,7 +1325,8 @@ export default function WorkoutSessionScreen() {
                     {exerciseStatuses.map((status, setIndex) => {
                       const previousSet = previousSets?.[setIndex];
                       const previousValue = previousSet
-                        ? [previousSet.weight && `${previousSet.weight} kg`, previousSet.reps && `${previousSet.reps} powt.`]
+                        ? [labels.weight && previousSet.weight && `${previousSet.weight} ${labels.weight.toLowerCase()}`,
+                            previousSet.reps && `${previousSet.reps} ${labels.reps.toLowerCase()}`]
                           .filter(Boolean)
                           .join(' × ')
                         : '';
@@ -1350,9 +1358,9 @@ export default function WorkoutSessionScreen() {
                           )}
                         </View>
                         <View className="min-w-0 flex-row items-end" style={styles.setEditRow}>
-                          <Pressable
+                          {labels.weight !== null && <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel={`Edytuj ciężar serii ${setIndex + 1}, obecnie ${exerciseConfig?.sets[setIndex]?.weight || 'nieustawiony'} kilogramów`}
+                            accessibilityLabel={`${labels.weightKeypad}, seria ${setIndex + 1}, obecnie ${exerciseConfig?.sets[setIndex]?.weight || '—'}`}
                             onPress={() => openKeypad({ exerciseIndex: index, setIndex, field: 'weight' })}
                             className="min-w-0 flex-1 active:opacity-75"
                             style={styles.valueButton}>
@@ -1360,12 +1368,12 @@ export default function WorkoutSessionScreen() {
                               colors={seriesFieldGradient}
                               style={[StyleSheet.absoluteFill, styles.valueButtonGradient]}
                             />
-                            <Text style={styles.valueLabel}>KG</Text>
+                            <Text style={styles.valueLabel}>{labels.weight}</Text>
                             <Text style={styles.valueText} numberOfLines={1}>{exerciseConfig?.sets[setIndex]?.weight || '—'}</Text>
-                          </Pressable>
+                          </Pressable>}
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel={`Edytuj powtórzenia serii ${setIndex + 1}, obecnie ${exerciseConfig?.sets[setIndex]?.reps || 'nieustawione'}`}
+                            accessibilityLabel={`${labels.repsKeypad}, seria ${setIndex + 1}, obecnie ${exerciseConfig?.sets[setIndex]?.reps || '—'}`}
                             onPress={() => openKeypad({ exerciseIndex: index, setIndex, field: 'reps' })}
                             className="min-w-0 flex-1 active:opacity-75"
                             style={styles.valueButton}>
@@ -1373,7 +1381,7 @@ export default function WorkoutSessionScreen() {
                               colors={seriesFieldGradient}
                               style={[StyleSheet.absoluteFill, styles.valueButtonGradient]}
                             />
-                            <Text style={styles.valueLabel}>POWT.</Text>
+                            <Text style={styles.valueLabel}>{labels.reps}</Text>
                             <Text style={styles.valueText} numberOfLines={1}>{exerciseConfig?.sets[setIndex]?.reps || '—'}</Text>
                           </Pressable>
                           <Pressable
@@ -1521,7 +1529,7 @@ export default function WorkoutSessionScreen() {
               <View>
                 <Text style={styles.keypadEyebrow}>{sessionExerciseNames[keypadTarget.exerciseIndex]}</Text>
                 <Text style={styles.keypadTitle}>
-                  SERIA {String(keypadTarget.setIndex + 1).padStart(2, '0')} · {keypadTarget.field === 'weight' ? 'CIĘŻAR (KG)' : 'POWTÓRZENIA'}
+                  SERIA {String(keypadTarget.setIndex + 1).padStart(2, '0')} · {keypadTarget.field === 'weight' ? keypadLabels.weightKeypad : keypadLabels.repsKeypad}
                 </Text>
               </View>
               <Pressable

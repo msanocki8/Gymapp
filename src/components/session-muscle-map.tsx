@@ -7,6 +7,7 @@ import { exerciseLibrary } from '@/constants/exercise-library';
 import { muscleVolumeColors } from '@/constants/muscle-volume';
 import type { WorkoutSession } from '@/hooks/use-gym-app';
 import { calculateMuscleVolume, type MuscleId, type MuscleStatus } from '@/lib/muscle-volume';
+import { useCustomExercises } from '@/lib/custom-exercise-store';
 
 const FRONT = new Set<MuscleId>(['chest', 'upperChest', 'frontDelts', 'biceps', 'quads', 'abs', 'obliques']);
 const BACK = new Set<MuscleId>(['lats', 'upperBack', 'traps', 'lowerBack', 'rearDelts', 'triceps', 'glutes', 'hamstrings']);
@@ -59,6 +60,7 @@ function partsLabel(count: number) {
  * Kolory jak w trakcie treningu: niebieski mało, zielony w zakresie, czerwony dużo. Serie główne 1,0, pomocnicze 0,5.
  */
 export function SessionMuscleMap({ session }: { session: WorkoutSession }) {
+  const { items: customExercises } = useCustomExercises();
   const { width: screenWidth } = useWindowDimensions();
   const mapWidth = Math.min(156, Math.max(132, (screenWidth - 64) * 0.46));
   const mapNativeWidth = mapWidth / MAP_SCALE;
@@ -69,12 +71,13 @@ export function SessionMuscleMap({ session }: { session: WorkoutSession }) {
         // Zapisane w historii serie są wykonane.
         exercises: (session.exercisePerformance ?? []).map((exercise) => ({
           // Starsze zapisy mogą nie mieć id – szukamy po nazwie, jak w statystykach Historii.
-          exerciseId: exercise.exerciseId ?? exerciseLibrary.find((item) => item.name === exercise.name)?.id,
+          exerciseId: exercise.exerciseId ?? customExercises.find((item) => item.name === exercise.name)?.id
+            ?? exerciseLibrary.find((item) => item.name === exercise.name)?.id,
           name: exercise.name,
           sets: exercise.sets.map(() => ({ completed: true })),
         })),
       }),
-    [session.exercisePerformance],
+    [customExercises, session.exercisePerformance],
   );
   const worked = useMemo(
     () => volumes.filter((muscle) => muscle.performedSets > 0).sort((a, b) => b.performedSets - a.performedSets),

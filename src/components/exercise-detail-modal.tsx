@@ -174,7 +174,7 @@ export function ExerciseDetailModal({
                   </View>
                 </View>
 
-                <View style={styles.infoSection}>
+                {exercise.steps.length > 0 && <View style={styles.infoSection}>
                   <Text style={styles.panelEyebrow}>KROK PO KROKU</Text>
                   {exercise.steps.map((step, index) => (
                     <View key={`${exercise.id}-step-${index}`} className="mt-3 flex-row items-start rounded-2xl border border-zinc-800/80 bg-zinc-900/80 p-3">
@@ -184,7 +184,7 @@ export function ExerciseDetailModal({
                       <Text className="min-w-0 flex-1" style={styles.bodyText}>{step}</Text>
                     </View>
                   ))}
-                </View>
+                </View>}
               </>
             ) : (
               <DetailEmptyState tab={tab} exerciseName={exercise.name} history={exerciseHistory} />

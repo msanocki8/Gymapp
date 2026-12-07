@@ -9,6 +9,38 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      custom_exercises: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          tracking_type: string;
+          primary_muscles: string[];
+          secondary_muscles: string[];
+          is_custom: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          name: string;
+          tracking_type?: string;
+          primary_muscles: string[];
+          secondary_muscles?: string[];
+          is_custom?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          name?: string;
+          tracking_type?: string;
+          primary_muscles?: string[];
+          secondary_muscles?: string[];
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       profiles: {
         Row: { id: string; nick: string; created_at: string; updated_at: string };
         Insert: { id: string; nick: string; created_at?: string; updated_at?: string };

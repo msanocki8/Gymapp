@@ -10,6 +10,7 @@ import { APP_BOTTOM_BAR_CONTENT_HEIGHT } from '@/components/app-bottom-bar';
 import { ObsidianCard } from '@/components/obsidian-card';
 import { SessionMuscleMap } from '@/components/session-muscle-map';
 import { exerciseLibrary } from '@/constants/exercise-library';
+import { useCustomExercises } from '@/lib/custom-exercise-store';
 import type { WorkoutSession } from '@/hooks/use-gym-app';
 
 const MONTHS = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
@@ -43,8 +44,6 @@ function formatWhen(timestamp: number) {
   return `${date.getDate()} ${MONTHS[date.getMonth()]}, ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
-const categoryById = new Map(exerciseLibrary.map((exercise) => [exercise.id, exercise.category]));
-const categoryByName = new Map(exerciseLibrary.map((exercise) => [exercise.name, exercise.category]));
 
 const heroShadow = Platform.select({
   web: { boxShadow: '0 12px 28px rgba(0, 0, 0, 0.55)' },
@@ -83,6 +82,7 @@ export function SessionDetails({
   onRepeat?: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  useCustomExercises();
   const blurTarget = useRef<ComponentRef<typeof View>>(null);
   const exercises = session.exercisePerformance ?? [];
   const setCount = exercises.reduce((total, exercise) => total + exercise.sets.length, 0);
@@ -263,7 +263,8 @@ export function SessionDetails({
             exercises.map((exercise, index) => {
               const scores = exercise.sets.map((set) => toNumber(set.weight) * toNumber(set.reps) || toNumber(set.reps) / 1000);
               const best = scores.indexOf(Math.max(...scores));
-              const category = (exercise.exerciseId ? categoryById.get(exercise.exerciseId) : undefined) ?? categoryByName.get(exercise.name);
+              const category = exerciseLibrary.find((item) => item.id === exercise.exerciseId)?.category
+                ?? exerciseLibrary.find((item) => item.name === exercise.name)?.category;
               return (
                 <ObsidianCard key={`${exercise.name}-${index}`} contentStyle={styles.exercise}>
                   <View style={styles.exerciseHead}>

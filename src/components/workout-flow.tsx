@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent, ViewStyle } from 'react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useCustomExercises } from '@/lib/custom-exercise-store';
 import type { PropsWithChildren } from 'react';
 import Animated, {
   cancelAnimation,
@@ -178,16 +179,14 @@ function PlanRow({
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const split = useMemo(() => {
-    const bars = getPlanMuscleBars(plan);
-    const total = bars.reduce((sum, bar) => sum + bar.share, 0);
-    return bars.map((bar, index) => ({
-      key: bar.key,
-      label: bar.label,
-      percent: total > 0 ? Math.round((bar.share / total) * 100) : 0,
-      color: SPLIT_COLORS[index] ?? SPLIT_COLORS[SPLIT_COLORS.length - 1],
-    }));
-  }, [plan]);
+  const bars = getPlanMuscleBars(plan);
+  const total = bars.reduce((sum, bar) => sum + bar.share, 0);
+  const split = bars.map((bar, index) => ({
+    key: bar.key,
+    label: bar.label,
+    percent: total > 0 ? Math.round((bar.share / total) * 100) : 0,
+    color: SPLIT_COLORS[index] ?? SPLIT_COLORS[SPLIT_COLORS.length - 1],
+  }));
 
   return (
     <ObsidianCard>
@@ -203,6 +202,7 @@ function PlanRow({
           <View style={styles.rowCopy}>
             <Text numberOfLines={1} style={styles.rowTitle}>{plan.name}</Text>
             <Text numberOfLines={1} style={styles.rowMeta}>{plan.duration} min · {exerciseCountLabel(plan.exercises.length)}</Text>
+            {plan.focus ? <Text numberOfLines={2} style={styles.rowMeta}>{plan.focus}</Text> : null}
           </View>
           <Pressable
             accessibilityRole="button"
@@ -332,7 +332,8 @@ export function WorkoutFlow() {
   const completedThisWeek = Math.min(countWorkoutsThisWeek(sessions), weeklyWorkoutGoal);
   const completedPlanNamesThisWeek = new Set(sessionsThisWeek.map((session) => normalizeName(session.name)));
   const nextPlan = plans.find((plan) => !completedPlanNamesThisWeek.has(normalizeName(plan.name)));
-  const nextPlanBars = useMemo(() => (nextPlan ? getPlanMuscleBars(nextPlan) : []), [nextPlan]);
+  useCustomExercises();
+  const nextPlanBars = nextPlan ? getPlanMuscleBars(nextPlan) : [];
   const weekDays = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(startOfWeek);
     date.setDate(startOfWeek.getDate() + index);
