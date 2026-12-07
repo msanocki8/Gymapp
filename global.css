@@ -45,10 +45,12 @@ body {
   height: 100dvh;
 }
 
-/* In standalone WebKit, keep the app in the document viewport. */
+/* Keep the installed iOS app in normal flow with an explicit viewport height. */
 @media (display-mode: standalone) {
   @supports (-webkit-touch-callout: none) {
     html body {
+      height: 100%;
+      height: 100dvh;
       min-height: 0;
     }
 

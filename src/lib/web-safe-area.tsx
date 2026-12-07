@@ -34,6 +34,7 @@ export function WebSafeAreaInsets({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const visualViewport = window.visualViewport;
     const update = () => {
       const next = measureCssInsets();
       setInsets((current) =>
@@ -45,10 +46,12 @@ export function WebSafeAreaInsets({ children }: PropsWithChildren) {
     const frame = window.requestAnimationFrame(update);
     window.addEventListener('resize', update);
     window.addEventListener('orientationchange', update);
+    visualViewport?.addEventListener('resize', update);
     return () => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener('resize', update);
       window.removeEventListener('orientationchange', update);
+      visualViewport?.removeEventListener('resize', update);
     };
   }, []);
 
