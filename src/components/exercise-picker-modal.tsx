@@ -21,6 +21,7 @@ import type { ImageSourcePropType } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { CustomExerciseCreator } from '@/components/custom-exercise/custom-exercise-creator';
+import { ExerciseInfoSheet } from '@/components/exercise-info-sheet';
 import { ObsidianCard } from '@/components/obsidian-card';
 import { workoutColors } from '@/components/workout-ui';
 import { Exercise, ExerciseCategory, exerciseCategories, exerciseLibrary } from '@/constants/exercise-library';
@@ -42,7 +43,6 @@ type ExercisePickerModalProps = {
   onSelect: (exercise: Exercise) => void;
   /** Nieużywane od kreatora własnych ćwiczeń – zostawione, żeby nie zmieniać ekranów, które go podają. */
   onAddCustomExercise?: (exercise: Exercise) => void;
-  onShowDetails: (exercise: Exercise) => void;
 };
 
 const LIME = '#A3E635';
@@ -119,11 +119,11 @@ export function ExercisePickerModal({
   customExercises = [],
   onClose,
   onSelect,
-  onShowDetails,
 }: ExercisePickerModalProps) {
   const [query, setQuery] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('part');
   const [filterValue, setFilterValue] = useState<string | null>(null);
+  const [infoExercise, setInfoExercise] = useState<Exercise | null>(null);
   const [picked, setPicked] = useState<Exercise[]>([]);
   const [isCreatorVisible, setCreatorVisible] = useState(false);
   const [catalogExercises, setCatalogExercises] = useState<Exercise[]>([]);
@@ -366,7 +366,7 @@ export function ExercisePickerModal({
                 picked={pickedIds.has(exercise.id)}
                 inPlan={inPlan(exercise)}
                 onPress={() => togglePicked(exercise)}
-                onInfo={() => onShowDetails(exercise)}
+                onInfo={() => setInfoExercise(exercise)}
               />
             ))}
           </View>
@@ -381,6 +381,17 @@ export function ExercisePickerModal({
       </ScrollView>
 
       {picked.length > 0 && <SelectionBar picked={picked} onConfirm={confirm} />}
+
+      {infoExercise && (
+        <ExerciseInfoSheet
+          key={infoExercise.id}
+          exercise={infoExercise}
+          selected={pickedIds.has(infoExercise.id)}
+          inPlan={inPlan(infoExercise)}
+          onToggle={() => togglePicked(infoExercise)}
+          onClose={() => setInfoExercise(null)}
+        />
+      )}
 
       {isCreatorVisible && <CustomExerciseCreator
         visible
@@ -440,13 +451,15 @@ function ExerciseRow({ exercise, picked, inPlan, onPress, onInfo }: {
   onInfo: () => void;
 }) {
   return (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: picked || inPlan, disabled: inPlan }}
-      accessibilityLabel={`${exercise.name}${inPlan ? ', już w planie' : ''}`}
-      disabled={inPlan}
-      onPress={onPress}
-      style={[styles.row, picked && styles.rowPicked, inPlan && styles.rowInPlan]}>
+    <View style={[styles.row, picked && styles.rowPicked, inPlan && styles.rowInPlan]}>
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: picked || inPlan, disabled: inPlan }}
+        accessibilityLabel={`${exercise.name}${inPlan ? ', już w planie' : ''}`}
+        disabled={inPlan}
+        onPress={onPress}
+        style={StyleSheet.absoluteFill}
+      />
       {picked ? (
         <LinearGradient
           pointerEvents="none"
@@ -456,8 +469,8 @@ function ExerciseRow({ exercise, picked, inPlan, onPress, onInfo }: {
           style={StyleSheet.absoluteFill}
         />
       ) : null}
-      <Thumb exercise={exercise} size={46} />
-      <View style={styles.flex}>
+      <View pointerEvents="none"><Thumb exercise={exercise} size={46} /></View>
+      <View pointerEvents="none" style={styles.flex}>
         <View style={styles.rowTitleLine}>
           <Text style={styles.rowTitle} numberOfLines={1}>{exercise.name}</Text>
           {inPlan ? <Text style={styles.tag}>W PLANIE</Text> : null}
@@ -468,8 +481,8 @@ function ExerciseRow({ exercise, picked, inPlan, onPress, onInfo }: {
       <Pressable accessibilityRole="button" accessibilityLabel={`Szczegóły: ${exercise.name}`} onPress={onInfo} hitSlop={6} style={styles.info}>
         <Text style={styles.infoText}>i</Text>
       </Pressable>
-      <AddMark active={picked} dashed={inPlan} />
-    </Pressable>
+      <View pointerEvents="none"><AddMark active={picked} dashed={inPlan} /></View>
+    </View>
   );
 }
 

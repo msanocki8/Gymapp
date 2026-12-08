@@ -1056,18 +1056,7 @@ export default function WorkoutSessionScreen() {
             onClose={() => setIsExercisePickerVisible(false)}
             onSelect={addExercise}
             onAddCustomExercise={(exercise) => setCustomExercises((current) => [exercise, ...current])}
-            onShowDetails={setSelectedDetail}
           />
-          {selectedDetail && (
-            <View className="absolute inset-0 bg-black/80" style={styles.detailOverlay}>
-              <ExerciseDetailModal
-                key={selectedDetail.id}
-                exercise={selectedDetail}
-                sessions={sessions}
-                onClose={() => setSelectedDetail(null)}
-              />
-            </View>
-          )}
         </View>
       </WorkoutScreen>
     );

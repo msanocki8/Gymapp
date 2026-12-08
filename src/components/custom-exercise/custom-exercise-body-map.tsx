@@ -2,7 +2,9 @@
  * Klikalna sylwetka do kreatora własnego ćwiczenia.
  * Kształty są te same co w muscle-engagement-map.tsx (skopiowane 1:1) – tamtej mapy nie da się użyć,
  * bo klikanie ma tylko z danymi o seriach, a pomocnicze mięśnie kolorowałaby na niebiesko („mało”).
- * Kolory: główny = limonka (jak „w zakresie”), pomocniczy = ciemna zieleń z przerywaną obwódką, brak = szary.
+ * Kolory: główny = limonka (jak „w zakresie”), pomocniczy = ciemna zieleń z przerywaną obwódką (kreator)
+ * albo turkus jak w mapie w treningu (secondaryLook="cyan", karta ćwiczenia), brak = szary.
+ * Używana też w karcie ćwiczenia (exercise-info-sheet.tsx) – bez onMusclePress.
  */
 import { useId } from 'react';
 import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from 'react-native-svg';
@@ -48,11 +50,12 @@ const LEG = 'M109 249 C98 254 94 269 96 287 L103 346 C105 362 112 372 123 373 C1
 const TORSO = 'M116 69 L116 81 C106 83 96 87 86 94 C75 94 68 100 65 110 C62 122 70 134 81 140 L92 151 L91 218 C92 232 101 241 111 247 L169 247 C179 241 188 232 189 218 L188 151 L199 140 C210 134 218 122 215 110 C212 100 205 94 194 94 C184 87 174 83 164 81 L164 69 Z';
 const MIRROR = 'translate(280 0) scale(-1 1)';
 
-type Look = 'none' | 'primary' | 'secondary';
+type Look = 'none' | 'primary' | 'secondary' | 'secondaryCyan';
 const LOOKS: Record<Look, { hi: string; mid: string; base: string; stroke: string; width: number; dash?: string }> = {
   none: { hi: '#D5DDD8', mid: '#6B7A72', base: '#6B7A72', stroke: '#18211B', width: 1.15 },
   primary: { hi: '#E8FFAA', mid: '#B7FF35', base: '#79DD20', stroke: '#E8FFAA', width: 1.6 },
   secondary: { hi: '#8FBF5A', mid: '#4E8A22', base: '#2F5A15', stroke: '#9BCB62', width: 1.6, dash: '4 3' },
+  secondaryCyan: { hi: '#B8FCFF', mid: '#45E8F2', base: '#28C5D9', stroke: '#B8FCFF', width: 1.4 },
 };
 
 export function CustomExerciseBodyMap({
@@ -60,18 +63,21 @@ export function CustomExerciseBodyMap({
   roles,
   onMusclePress,
   width = 196,
+  secondaryLook = 'dashed',
 }: {
   side: BodySide;
   roles: MuscleRoles;
   onMusclePress?: (muscleId: MuscleId) => void;
   width?: number;
+  secondaryLook?: 'dashed' | 'cyan';
 }) {
   const id = useId().replace(/:/g, '');
   const regions = (side === 'front' ? frontRegions : backRegions).filter((region) => region.group !== 'chest' || side === 'front');
   const body = `url(#${id}-body)`;
 
   const shape = (region: Region, index: number, mirrored: boolean) => {
-    const look: Look = roles[region.group] ?? 'none';
+    const role = roles[region.group];
+    const look: Look = role === 'secondary' && secondaryLook === 'cyan' ? 'secondaryCyan' : role ?? 'none';
     const style = LOOKS[look];
     return (
       <Path

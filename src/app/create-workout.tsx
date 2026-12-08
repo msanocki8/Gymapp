@@ -323,13 +323,7 @@ function CreateWorkoutForm({ existingPlan }: { existingPlan?: WorkoutPlan }) {
           recentExerciseIds={recentExerciseIds}
           onClose={() => setPickerVisible(false)}
           onSelect={addExercise}
-          onShowDetails={setSelectedDetail}
         />
-        {selectedDetail && (
-          <View style={[StyleSheet.absoluteFill, styles.detailOverlay]}>
-            <ExerciseDetailModal key={selectedDetail.id} exercise={selectedDetail} sessions={sessions} onClose={() => setSelectedDetail(null)} />
-          </View>
-        )}
       </WorkoutScreen>
     );
   }
@@ -725,7 +719,6 @@ function ToolButton({ label, accessibilityLabel, disabled, danger, onPress }: { 
 
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
-  detailOverlay: { backgroundColor: workoutColors.background, zIndex: 30 },
   content: { paddingBottom: 28, paddingHorizontal: 18, paddingTop: 6 },
   title: { color: workoutColors.text, fontSize: 26, fontWeight: '900', letterSpacing: -0.6, marginBottom: 14 },
 
