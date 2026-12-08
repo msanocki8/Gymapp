@@ -5,14 +5,12 @@
  */
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef, ReactNode, Ref } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   Keyboard,
   KeyboardAvoidingView,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -21,6 +19,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 
 import { ExerciseDetailModal } from '@/components/exercise-detail-modal';
@@ -45,6 +46,7 @@ const MUTE = '#5F6A63';
 const DELETE_WIDTH = 78;
 
 type ActiveCell = { exerciseIndex: number; setIndex: number; field: KeypadField };
+type PlanScrollGesture = ReturnType<typeof Gesture.Native>;
 
 /** Czas planu: seria + przerwa ≈ 2,5 min, do tego 5 min rozgrzewki; zaokrąglone do 5 min. */
 function estimatePlanMinutes(totalSets: number) {
@@ -100,6 +102,7 @@ function CreateWorkoutForm({ existingPlan }: { existingPlan?: WorkoutPlan }) {
   const scrollFrameRef = useRef<ComponentRef<typeof View>>(null);
   const activeFieldRef = useRef<ComponentRef<typeof View>>(null);
   const scrollOffset = useRef(0);
+  const scrollGesture = useMemo(() => Gesture.Native(), []);
   const handleBack = () => {
     if (router.canGoBack()) {
       router.back();
@@ -347,10 +350,12 @@ function CreateWorkoutForm({ existingPlan }: { existingPlan?: WorkoutPlan }) {
   } : null;
 
   return (
+    <GestureHandlerRootView style={styles.flex}>
     <WorkoutScreen>
       <WorkoutHeader eyebrow={existingPlan ? 'EDYCJA PLANU' : 'NOWY PLAN'} onBack={handleBack} />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
         <View ref={scrollFrameRef} collapsable={false} style={styles.flex}>
+        <GestureDetector gesture={scrollGesture} touchAction="pan-y">
         <ScrollView
           ref={scrollRef}
           onScroll={(event) => { scrollOffset.current = event.nativeEvent.contentOffset.y; }}
@@ -454,6 +459,7 @@ function CreateWorkoutForm({ existingPlan }: { existingPlan?: WorkoutPlan }) {
                   isLast={index === exerciseConfigs.length - 1}
                   activeCell={activeCell?.exerciseIndex === index ? activeCell : null}
                   activeFieldRef={activeFieldRef}
+                  scrollGesture={scrollGesture}
                   onDetails={() => {
                     const exercise = exerciseLibrary.find((item) => item.id === config.exerciseId)
                       ?? exerciseLibrary.find((item) => item.name === config.name);
@@ -486,6 +492,7 @@ function CreateWorkoutForm({ existingPlan }: { existingPlan?: WorkoutPlan }) {
             </View>
           )}
         </ScrollView>
+        </GestureDetector>
         </View>
 
         {activeCell === null && <View style={styles.footer}>
@@ -525,6 +532,7 @@ function CreateWorkoutForm({ existingPlan }: { existingPlan?: WorkoutPlan }) {
         onDone={() => setActiveCell(null)}
       />}
     </WorkoutScreen>
+    </GestureHandlerRootView>
   );
 }
 
@@ -557,13 +565,14 @@ function EmptyExercises({ onAdd, disabled }: { onAdd: () => void; disabled: bool
   );
 }
 
-function ExerciseCard({ config, index, isFirst, isLast, activeCell, activeFieldRef, onDetails, onCell, onAddSet, onRemoveSet, onMove, onRemove }: {
+function ExerciseCard({ config, index, isFirst, isLast, activeCell, activeFieldRef, scrollGesture, onDetails, onCell, onAddSet, onRemoveSet, onMove, onRemove }: {
   config: WorkoutExerciseConfig;
   index: number;
   isFirst: boolean;
   isLast: boolean;
   activeCell: ActiveCell | null;
   activeFieldRef: Ref<ComponentRef<typeof View>>;
+  scrollGesture: PlanScrollGesture;
   onDetails: () => void;
   onCell: (setIndex: number, field: KeypadField) => void;
   onAddSet: () => void;
@@ -606,6 +615,7 @@ function ExerciseCard({ config, index, isFirst, isLast, activeCell, activeFieldR
         {config.sets.map((set, setIndex) => (
           <SwipeToDelete
             key={setIndex}
+            scrollGesture={scrollGesture}
             disabled={config.sets.length <= 1}
             label={`Usuń serię ${setIndex + 1}`}
             onDelete={() => onRemoveSet(setIndex)}>
@@ -672,31 +682,44 @@ function ValueButton({ value, unit, active, activeFieldRef, accessibilityLabel, 
   );
 }
 
-/** Przesunięcie wiersza w lewo odsłania „Usuń” (PanResponder – działa na telefonie i w przeglądarce). */
-function SwipeToDelete({ children, disabled, label, onDelete }: {
+function SwipeToDelete({ children, disabled, label, onDelete, scrollGesture }: {
   children: ReactNode;
   disabled: boolean;
   label: string;
   onDelete: () => void;
+  scrollGesture: PlanScrollGesture;
 }) {
-  const [offset] = useState(() => new Animated.Value(0));
+  const offset = useSharedValue(0);
+  const startX = useSharedValue(0);
+  const initialOffset = useSharedValue(0);
+  const open = useSharedValue(false);
   const [isOpen, setOpen] = useState(false);
-  const settle = useCallback((toOpen: boolean) => {
-    setOpen(toOpen);
-    Animated.spring(offset, { toValue: toOpen ? -DELETE_WIDTH : 0, useNativeDriver: Platform.OS !== 'web', bounciness: 0, speed: 18 }).start();
-  }, [offset]);
-  const responder = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_, gesture) => !disabled && Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
-    onPanResponderMove: (_, gesture) => {
-      const base = isOpen ? -DELETE_WIDTH : 0;
-      offset.setValue(Math.min(0, Math.max(-DELETE_WIDTH - 12, base + gesture.dx)));
-    },
-    onPanResponderRelease: (_, gesture) => {
-      const base = isOpen ? -DELETE_WIDTH : 0;
-      settle(base + gesture.dx < -DELETE_WIDTH / 2);
-    },
-    onPanResponderTerminate: () => settle(isOpen),
-  }), [disabled, isOpen, offset, settle]);
+  const swipe = useMemo(() => {
+    const pan = Gesture.Pan()
+      .enabled(!disabled)
+      .activeOffsetX(isOpen ? [-12, 12] : -12)
+      .failOffsetY([-9, 9])
+      .onStart((event) => {
+        startX.set(event.translationX);
+        initialOffset.set(offset.get());
+      })
+      .onUpdate((event) => {
+        const translation = initialOffset.get() + event.translationX - startX.get();
+        offset.set(Math.min(0, Math.max(-DELETE_WIDTH, translation)));
+      })
+      .onEnd((event, success) => {
+        if (success) {
+          const toOpen = offset.get() < -DELETE_WIDTH / 2
+            || (offset.get() < -12 && event.velocityX < -450);
+          open.set(toOpen);
+          scheduleOnRN(setOpen, toOpen);
+        }
+        offset.set(withTiming(open.get() ? -DELETE_WIDTH : 0, { duration: 160 }));
+      });
+    // Native scrolling waits only until the row wins horizontally or fails vertically.
+    return Platform.OS === 'web' ? pan : pan.blocksExternalGesture(scrollGesture);
+  }, [disabled, initialOffset, isOpen, offset, open, scrollGesture, startX]);
+  const swipeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.get() }] }));
 
   return (
     <View
@@ -704,13 +727,20 @@ function SwipeToDelete({ children, disabled, label, onDelete }: {
       accessibilityActions={disabled ? undefined : [{ name: 'delete', label }]}
       onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === 'delete') onDelete(); }}>
       {disabled ? null : (
-        <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityElementsHidden={!isOpen} importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'} tabIndex={isOpen ? 0 : -1} disabled={!isOpen} onPress={() => { settle(false); onDelete(); }} style={styles.swipeDelete}>
+        <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityElementsHidden={!isOpen} importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'} tabIndex={isOpen ? 0 : -1} disabled={!isOpen} onPress={() => {
+          open.set(false);
+          offset.set(0);
+          setOpen(false);
+          onDelete();
+        }} style={styles.swipeDelete}>
           <Text style={styles.swipeDeleteText}>Usuń</Text>
         </Pressable>
       )}
-      <Animated.View style={[styles.swipeFront, { transform: [{ translateX: offset }] }]} {...responder.panHandlers}>
-        {children}
-      </Animated.View>
+      <GestureDetector gesture={swipe} touchAction="pan-y">
+        <Animated.View style={[styles.swipeFront, swipeStyle]}>
+          {children}
+        </Animated.View>
+      </GestureDetector>
     </View>
   );
 }

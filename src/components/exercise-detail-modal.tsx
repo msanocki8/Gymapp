@@ -1,6 +1,5 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useState } from 'react';
 import { BlurView } from 'expo-blur';
-import { Image } from 'expo-image';
 import {
   Pressable,
   Platform,
@@ -15,7 +14,7 @@ import { workoutColors } from '@/components/workout-ui';
 import { BodyView, getBodyView, MuscleEngagementMap } from '@/components/muscle-engagement-map';
 import { GlassBlurTargetContext } from '@/components/glass-blur-context';
 import { WorkoutSession } from '@/hooks/use-gym-app';
-import { getRepDBIllustration } from '@/constants/repdb-exercises';
+import { ExerciseTechniquePreview } from '@/components/exercise-technique-preview';
 
 type DetailTab = 'O ćwiczeniu' | 'Poziom' | 'Statystyki' | 'Historia';
 
@@ -34,18 +33,6 @@ export function ExerciseDetailModal({
   const [tab, setTab] = useState<DetailTab>('O ćwiczeniu');
   const [showLoggingHelp, setShowLoggingHelp] = useState(false);
   const [muscleViewState, setMuscleViewState] = useState<{ exerciseId: string; view: BodyView } | null>(null);
-  const illustration = getRepDBIllustration(exercise?.id ?? '');
-  const [illustrationPhase, setIllustrationPhase] = useState<'start' | 'peak'>('start');
-  const [illustrationFailed, setIllustrationFailed] = useState(false);
-
-  useEffect(() => {
-    if (!illustration?.start || !illustration.peak) return;
-    const interval = setInterval(() => {
-      setIllustrationPhase((current) => current === 'start' ? 'peak' : 'start');
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [exercise?.id, illustration?.start, illustration?.peak]);
-
   if (!exercise) return null;
 
   const muscleView = muscleViewState?.exerciseId === exercise.id
@@ -88,25 +75,15 @@ export function ExerciseDetailModal({
             {tab === 'O ćwiczeniu' ? (
               <>
                 <View className="overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900" style={styles.demoCard}>
-                  {illustration && !illustrationFailed ? (
-                    <Image
-                      accessibilityLabel={`Ilustracja techniki ćwiczenia: ${exercise.name}`}
-                      source={{
-                        uri: Platform.OS === 'web'
-                          ? `/exercises/${illustration.main ?? (illustrationPhase === 'start' ? illustration.start : illustration.peak)}`
-                          : `https://raw.githubusercontent.com/RepDB/exercise-dataset/main/images/flat/${illustration.main ?? (illustrationPhase === 'start' ? illustration.start : illustration.peak)}`,
-                      }}
-                      contentFit="contain"
-                      transition={220}
-                      cachePolicy="disk"
-                      onError={() => setIllustrationFailed(true)}
-                      style={StyleSheet.absoluteFill}
-                    />
-                  ) : (
-                    <View className="flex-1 items-center justify-center px-4">
-                      <Text style={styles.demoImageNotice}>Ilustracja niedostępna</Text>
-                    </View>
-                  )}
+                  <ExerciseTechniquePreview
+                    exerciseId={exercise.id}
+                    name={exercise.name}
+                    fallback={(
+                      <View className="flex-1 items-center justify-center px-4">
+                        <Text style={styles.demoImageNotice}>Ilustracja niedostępna</Text>
+                      </View>
+                    )}
+                  />
                   <View className="absolute bottom-3 left-3 rounded-full border border-zinc-600/70 bg-zinc-950/80 px-3 py-2">
                     <Text style={styles.demoBadge}>PODGLĄD TECHNIKI</Text>
                   </View>
