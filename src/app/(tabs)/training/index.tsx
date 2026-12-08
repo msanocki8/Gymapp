@@ -28,9 +28,10 @@ import glassTokens from '@/constants/glass-tokens.json';
 import { APP_BOTTOM_BAR_CONTENT_HEIGHT } from '@/components/app-bottom-bar';
 import { AmbientBackground } from '@/components/ambient-background';
 import { AppSidePanel } from '@/components/app-side-panel';
-import { GymFlame, GymLogoTile } from '@/components/gym-flame';
+import { GymLogoTile } from '@/components/gym-flame';
 import { HomeLastWorkout } from '@/components/home-last-workout';
 import { ObsidianCard } from '@/components/obsidian-card';
+import { TrainingWeek } from '@/components/training-week';
 import { useGymApp } from '@/hooks/use-gym-app';
 import { useAuth } from '@/hooks/use-auth';
 import { countWorkoutsThisWeek } from '@/lib/workout-goal';
@@ -141,10 +142,9 @@ export default function TrainingHomeScreen() {
         session.completedAt >= dayStart.getTime() && session.completedAt < dayEnd.getTime());
 
       return {
-        key: dayStart.toISOString(),
         label: ['P', 'W', 'Ś', 'C', 'P', 'S', 'N'][index],
-        isToday,
-        trained,
+        today: isToday,
+        done: trained,
       };
     });
   }, [sessions]);
@@ -204,32 +204,7 @@ export default function TrainingHomeScreen() {
           </View>
 
           <ObsidianCard contentStyle={styles.weekCard}>
-            <View className="flex-row items-center justify-between">
-              <View className="flex-row items-center gap-2">
-                <View className="h-2 w-2 rounded-full bg-neon-lime" style={styles.weekDot} />
-                <Text className="text-[11px] font-black tracking-[2px] text-text-muted">TWÓJ TYDZIEŃ</Text>
-              </View>
-              <Text className="text-[13px] font-semibold text-neon-lime">
-                {sessionsLoading ? '…' : completedWorkouts} / {weeklyWorkoutGoal} cel
-              </Text>
-            </View>
-            <View className="mt-4 flex-row justify-between">
-              {weekDays.map((day) => {
-                const variant = day.trained ? 'lit' : day.isToday ? 'today' : 'off';
-                return (
-                  <View
-                    key={day.key}
-                    accessible
-                    accessibilityLabel={`${day.label}${day.isToday ? ', dzisiaj' : ''}${day.trained ? ', trening zrobiony' : ''}`}
-                    className="items-center gap-1">
-                    <GymFlame size={25} variant={variant} />
-                    <Text className={`text-[10px] font-bold ${day.isToday ? 'text-neon-lime' : 'text-text-muted'}`}>
-                      {day.label}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
+            <TrainingWeek days={weekDays} done={sessionsLoading ? '…' : completedWorkouts} goal={weeklyWorkoutGoal} />
             {sessionsError ? (
               <Text className="mt-3 text-[12px] leading-[18px] text-red-300">
                 Nie udało się pobrać postępów. Spróbuj odświeżyć ekran.
@@ -325,15 +300,6 @@ const styles = StyleSheet.create({
     gap: 0,
     padding: 16,
   },
-  weekDot: Platform.select({
-    web: { boxShadow: '0 0 10px rgba(163, 230, 53, 0.65)' } as ViewStyle,
-    default: {
-      shadowColor: '#A3E635',
-      shadowOpacity: 0.75,
-      shadowRadius: 8,
-      shadowOffset: { width: 0, height: 0 },
-    },
-  }),
   heroBorder: {
     borderRadius: HERO_RADIUS,
     padding: 1,

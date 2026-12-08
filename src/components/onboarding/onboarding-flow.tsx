@@ -10,7 +10,7 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef, ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
@@ -40,9 +40,11 @@ import Svg, {
 import { AmbientBackground } from '@/components/ambient-background';
 import { GymFlame, GymLogoTile } from '@/components/gym-flame';
 import { ObsidianCard } from '@/components/obsidian-card';
+import { PlanSetKeypad } from '@/components/plan-set-keypad';
 import { calculateTargets } from '@/lib/nutrition';
 import {
   ACTIVITY_OPTIONS,
+  BODY_LIMITS,
   DEFAULT_ANSWERS,
   EXPERIENCE_OPTIONS,
   GOAL_OPTIONS,
@@ -69,6 +71,12 @@ const SLIDE_MS = 850;
 const SLIDE_EASING = Easing.bezier(0.65, 0, 0.25, 1);
 const HEADER_BODY = 104; // logo + pasek postępu + pigułki, bez safe area
 const PARALLAX = 60;
+const BODY_FIELDS = [
+  { field: 'age', label: 'WIEK', unit: '' },
+  { field: 'heightCm', label: 'WZROST', unit: 'cm' },
+  { field: 'weightKg', label: 'WAGA', unit: 'kg' },
+] as const;
+type BodyCounter = (typeof BODY_FIELDS)[number];
 
 type Props = {
   initialAnswers?: Partial<OnboardingAnswers>;
@@ -95,6 +103,9 @@ export function OnboardingFlow({ initialAnswers, initialStep = 0, onFinish, onSk
   const [pageHeight, setPageHeight] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [bodyEditor, setBodyEditor] = useState<BodyCounter | null>(null);
+  const [bodyDraft, setBodyDraft] = useState('');
+  const [bodyError, setBodyError] = useState<string | null>(null);
 
   const progress = useSharedValue(initialStep);
   const page = useSharedValue(0);
@@ -122,6 +133,28 @@ export function OnboardingFlow({ initialAnswers, initialStep = 0, onFinish, onSk
   const update = (patch: Partial<OnboardingAnswers>) => {
     tap('select');
     setAnswers((current) => ({ ...current, ...patch }));
+  };
+
+  const editBody = (counter: BodyCounter) => {
+    tap('select');
+    setBodyDraft(String(answers[counter.field]));
+    setBodyError(null);
+    setBodyEditor(counter);
+  };
+
+  const closeBodyEditor = () => setBodyEditor(null);
+
+  const saveBody = () => {
+    if (!bodyEditor) return;
+    const { field } = bodyEditor;
+    const { min, max } = BODY_LIMITS[field];
+    const value = Number(bodyDraft);
+    if (!Number.isFinite(value) || value < min || value > max) {
+      setBodyError(`Wpisz wartość od ${min} do ${max}.`);
+      return;
+    }
+    update({ [field]: value, bodyDataProvided: true });
+    closeBodyEditor();
   };
 
   const finish = async () => {
@@ -253,9 +286,9 @@ export function OnboardingFlow({ initialAnswers, initialStep = 0, onFinish, onSk
                   onChange={(sex) => update({ sex, bodyDataProvided: true })}
                 />
                 <View style={styles.counters}>
-                  <Counter field="age" label="WIEK" answers={answers} onChange={update} />
-                  <Counter field="heightCm" label="WZROST" unit="cm" answers={answers} onChange={update} />
-                  <Counter field="weightKg" label="WAGA" unit="kg" answers={answers} onChange={update} />
+                  {BODY_FIELDS.map((counter) => (
+                    <Counter key={counter.field} {...counter} answers={answers} onChange={update} onEdit={() => editBody(counter)} />
+                  ))}
                 </View>
               </ObsidianCard>
               <Text style={[styles.label, styles.labelLime, styles.activityLabel]}>AKTYWNOŚĆ</Text>
@@ -343,6 +376,36 @@ export function OnboardingFlow({ initialAnswers, initialStep = 0, onFinish, onSk
           ))}
         </View>
       </View>
+      {bodyEditor ? (
+        <Modal transparent animationType="fade" onRequestClose={closeBodyEditor}>
+          <View style={styles.keypadOverlay}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              accessibilityRole="button"
+              accessibilityLabel="Anuluj edycję"
+              onPress={closeBodyEditor}
+            />
+            <View style={styles.keypadSheet}>
+              <PlanSetKeypad
+                target={{
+                  key: bodyEditor.field,
+                  label: bodyEditor.label,
+                  unit: bodyEditor.unit,
+                  step: BODY_LIMITS[bodyEditor.field].step,
+                  decimalPlaces: bodyEditor.field === 'weightKg' ? 1 : 0,
+                }}
+                value={bodyDraft}
+                onChange={(value) => {
+                  setBodyDraft(value);
+                  setBodyError(null);
+                }}
+                onDone={saveBody}
+                error={bodyError}
+              />
+            </View>
+          </View>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -691,12 +754,13 @@ function DayButton({ value, selected, onPress }: { value: number; selected: bool
   );
 }
 
-function Counter({ field, label, unit, answers, onChange }: {
+function Counter({ field, label, unit, answers, onChange, onEdit }: {
   field: BodyField;
   label: string;
   unit?: string;
   answers: OnboardingAnswers;
   onChange: (patch: Partial<OnboardingAnswers>) => void;
+  onEdit: () => void;
 }) {
   const value = answers[field];
   const bump = (direction: 1 | -1) =>
@@ -704,10 +768,16 @@ function Counter({ field, label, unit, answers, onChange }: {
   return (
     <View style={styles.counter}>
       <Text style={styles.counterLabel}>{label}</Text>
-      <Text numberOfLines={1} adjustsFontSizeToFit style={styles.counterValue}>
-        {formatBodyValue(field, value)}
-        {unit ? <Text style={styles.counterUnit}>{` ${unit}`}</Text> : null}
-      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Edytuj ${label.toLowerCase()}, ${formatBodyValue(field, value)} ${unit ?? ''}`.trim()}
+        onPress={onEdit}
+        style={({ pressed }) => [styles.counterEdit, pressed && styles.counterButtonPressed]}>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={styles.counterValue}>
+          {formatBodyValue(field, value)}
+          {unit ? <Text style={styles.counterUnit}>{` ${unit}`}</Text> : null}
+        </Text>
+      </Pressable>
       <View style={styles.counterButtons}>
         <CounterButton sign="−" label={`${label} mniej`} onPress={() => bump(-1)} />
         <CounterButton sign="+" label={`${label} więcej`} onPress={() => bump(1)} />
@@ -929,9 +999,12 @@ const styles = StyleSheet.create({
   daysHintStrong: { color: LIME, fontWeight: '700' },
 
   counters: { flexDirection: 'row', gap: 7, marginTop: 10 },
+  keypadOverlay: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.65)' },
+  keypadSheet: { width: '100%', maxWidth: 520 },
   counter: { ...optionBase, alignItems: 'center', borderRadius: 15, flex: 1, paddingBottom: 8, paddingHorizontal: 6, paddingTop: 9 },
   counterLabel: { color: SUB, fontSize: 9.5, fontWeight: '800', letterSpacing: 1.3 },
-  counterValue: { color: TEXT, fontSize: 22, fontVariant: ['tabular-nums'], fontWeight: '900', marginBottom: 7, marginTop: 3 },
+  counterEdit: { alignSelf: 'stretch', borderRadius: 8, justifyContent: 'center', minHeight: 40 },
+  counterValue: { color: TEXT, fontSize: 22, fontVariant: ['tabular-nums'], fontWeight: '900', textAlign: 'center' },
   counterUnit: { color: SUB, fontSize: 11, fontWeight: '700' },
   counterButtons: { flexDirection: 'row', gap: 6 },
   counterButton: {

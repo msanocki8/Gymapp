@@ -24,6 +24,7 @@ import { FilledPlayIcon } from '@/components/filled-play-icon';
 import { APP_BOTTOM_BAR_CONTENT_HEIGHT, AppBottomBar } from '@/components/app-bottom-bar';
 import { AppSidePanel } from '@/components/app-side-panel';
 import { MuscleBars, ObsidianCard } from '@/components/obsidian-card';
+import { TrainingWeek } from '@/components/training-week';
 import { useGymApp } from '@/hooks/use-gym-app';
 import type { WorkoutPlan } from '@/hooks/use-gym-app';
 import { useAuth } from '@/hooks/use-auth';
@@ -341,8 +342,8 @@ export function WorkoutFlow() {
     nextDate.setDate(date.getDate() + 1);
     return {
       label: ['P', 'W', 'Ś', 'C', 'P', 'S', 'N'][index],
-      isToday: date.toDateString() === today.toDateString(),
-      hasWorkout: sessionsThisWeek.some((session) =>
+      today: date.toDateString() === today.toDateString(),
+      done: sessionsThisWeek.some((session) =>
         session.completedAt >= date.getTime() && session.completedAt < nextDate.getTime()
       ),
     };
@@ -382,28 +383,7 @@ export function WorkoutFlow() {
             </View>
 
             <ObsidianCard contentStyle={styles.weekCard}>
-              <View style={styles.weekSummary}>
-                <Text style={styles.weekLabel}>TYDZIEŃ</Text>
-                <Text style={styles.weekCount}>
-                  {sessionsLoading ? '…' : completedThisWeek}
-                  <Text style={styles.weekTotal}> z {weeklyWorkoutGoal}</Text>
-                </Text>
-              </View>
-              <View style={styles.weekDays}>
-                {weekDays.map((day, index) => (
-                  <View key={`${day.label}-${index}`} style={styles.weekDay}>
-                    <Text style={[styles.weekDayLabel, day.isToday && styles.weekDayLabelToday]}>{day.label}</Text>
-                    <View
-                      accessibilityLabel={`${day.label}${day.isToday ? ', dzisiaj' : ''}${day.hasWorkout ? ', trening ukończony' : ''}`}
-                      style={[
-                        styles.weekDayDot,
-                        day.hasWorkout && styles.weekDayCompleted,
-                        day.isToday && !day.hasWorkout && styles.weekDayToday,
-                      ]}
-                    />
-                  </View>
-                ))}
-              </View>
+              <TrainingWeek days={weekDays} done={sessionsLoading ? '…' : completedThisWeek} goal={weeklyWorkoutGoal} />
               {sessionsError ? (
                 <Text accessibilityRole="alert" style={styles.weekError}>
                   Nie udało się pobrać postępów treningowych.
@@ -714,68 +694,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 44,
   },
-  weekCard: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  weekSummary: {
-    gap: 2,
-    minWidth: 52,
-  },
-  weekLabel: {
-    color: '#9AA69F',
-    fontSize: 9.5,
-    fontWeight: '900',
-    letterSpacing: 1.3,
-  },
-  weekCount: {
-    color: '#4ADE80',
-    fontSize: 22,
-    fontWeight: '900',
-  },
-  weekTotal: {
-    color: '#9AA69F',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  weekDays: {
-    alignItems: 'center',
-    flex: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    minWidth: 0,
-  },
-  weekDay: {
-    alignItems: 'center',
-    gap: 5,
-  },
-  weekDayLabel: {
-    color: '#7F8983',
-    fontSize: 9.5,
-    fontWeight: '800',
-  },
-  weekDayLabelToday: {
-    color: '#A3E635',
-  },
-  weekDayDot: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderColor: 'transparent',
-    borderRadius: 11,
-    borderWidth: 2,
-    height: 22,
-    width: 22,
-  },
-  weekDayCompleted: {
-    backgroundColor: '#22C55E',
-  },
-  weekDayToday: {
-    backgroundColor: 'transparent',
-    borderColor: '#4ADE80',
-  },
+  weekCard: { padding: 16 },
   weekError: {
     color: '#fca5a5',
     flexBasis: '100%',

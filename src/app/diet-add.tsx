@@ -2,7 +2,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   AddIcon,
@@ -30,11 +30,13 @@ import {
   ViewfinderPrompt,
 } from '@/components/diet/add-ui';
 import { Chip, DietField, DietHeader, dietUi } from '@/components/diet/diet-ui';
+import { AiEstimateResult } from '@/components/diet/ai-estimate-result';
 import { formatKcal } from '@/components/diet/diet-summary-card';
 import { ObsidianCard } from '@/components/obsidian-card';
 import { WorkoutButton, WorkoutScreen } from '@/components/workout-ui';
 import { useAuth } from '@/hooks/use-auth';
-import { addFoodToDay } from '@/hooks/use-diet';
+import { addFoodToDay, useDietDay } from '@/hooks/use-diet';
+import type { DietVisionItem } from '@/lib/diet-vision';
 import { MEALS, parseGrams, round1, scaleNutrients, toLocalDateKey, type Macros, type MealKey } from '@/lib/nutrition';
 import { addMealEntries, createCustomFood, findByBarcode, loadRecentEntries, searchSavedFoods } from '@/services/diet-repository';
 import { analyzeMealPhoto, compressMealPhoto } from '@/services/diet-vision';
@@ -49,7 +51,17 @@ function errorText(reason: unknown, fallback: string) {
 }
 
 type AddMode = 'search' | 'amount' | 'custom' | 'barcode' | 'vision' | 'vision-detailed' | 'vision-results';
-type VisionDraft = { item: { name: string; estimated_grams: number; calories: number; protein: number; carbs: number; fat: number }; grams: string };
+type VisionDraft = { item: DietVisionItem; grams: string };
+
+function visionNutrientsPer100(item: DietVisionItem): Macros {
+  const factor = 100 / item.estimated_grams;
+  return {
+    kcal: item.calories * factor,
+    protein: item.protein * factor,
+    carbs: item.carbs * factor,
+    fat: item.fat * factor,
+  };
+}
 
 async function fetchScannedFood(barcode: string): Promise<FoodItem | null> {
   const apiUrl = process.env.EXPO_PUBLIC_OPEN_FOOD_FACTS_API_URL?.trim()
@@ -93,6 +105,7 @@ export default function DietAddScreen() {
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const params = useLocalSearchParams<{ meal?: string; date?: string; mode?: string }>();
   const dateKey = /^\d{4}-\d{2}-\d{2}$/.test(params.date ?? '') ? params.date! : toLocalDateKey(new Date());
+  const { targets } = useDietDay(dateKey);
   const [meal, setMeal] = useState<MealKey>(MEAL_KEYS.has(params.meal as MealKey) ? (params.meal as MealKey) : 'breakfast');
 
   const [mode, setMode] = useState<AddMode>(() => {
@@ -315,15 +328,16 @@ export default function DietAddScreen() {
     }
   };
 
-  const recalculateVision = async () => {
-    if ((!visionPhoto && !visionDescription.trim()) || analyzingPhoto) return;
+  const recalculateVision = async (description = visionDescription) => {
+    if ((!visionPhoto && !description.trim()) || analyzingPhoto || saving) return;
+    setVisionDescription(description);
     setAnalyzingPhoto(true);
     setVisionError(null);
     try {
       const items = await analyzeMealPhoto(
         visionPhoto?.base64 ?? null,
         session?.access_token ?? null,
-        isDetailedVision ? visionDescription : undefined,
+        isDetailedVision ? description : undefined,
       );
       setVisionDrafts(items.map((item) => ({ item, grams: String(item.estimated_grams) })));
       setSaveError(null);
@@ -336,6 +350,11 @@ export default function DietAddScreen() {
   };
 
   const validVisionDrafts = visionDrafts.every((draft) => parseGrams(draft.grams) !== null);
+  const changeVisionGrams = (index: number, grams: string) => {
+    setVisionDrafts((current) => current.map((draft, draftIndex) => (
+      draftIndex === index ? { ...draft, grams } : draft
+    )));
+  };
   const saveVisionEntries = async () => {
     if (!userId || !visionDrafts.length || !validVisionDrafts || saving) return;
     setSaving(true);
@@ -343,13 +362,7 @@ export default function DietAddScreen() {
     try {
       const entries = visionDrafts.map(({ item, grams: gramsTextValue }) => {
         const grams = parseGrams(gramsTextValue)!;
-        const per100 = {
-          kcal: item.calories * 100 / item.estimated_grams,
-          protein: item.protein * 100 / item.estimated_grams,
-          carbs: item.carbs * 100 / item.estimated_grams,
-          fat: item.fat * 100 / item.estimated_grams,
-        };
-        const macros: Macros = scaleNutrients(per100, grams);
+        const macros = scaleNutrients(visionNutrientsPer100(item), grams);
         return { name: item.name, grams, macros };
       });
       await addMealEntries(userId, { dateKey, meal, entries });
@@ -597,39 +610,28 @@ export default function DietAddScreen() {
               eyebrow={`DODAJ DO: ${mealLabel.toUpperCase()}`}
               title={isDetailedVision ? 'Pomiar z agentem AI' : 'Wykryte składniki'}
             />
-            {isDetailedVision ? (
-              <ObsidianCard contentStyle={styles.amountCard}>
-                <Text style={dietUi.muted}>
-                  Możesz poprawić opis i przeliczyć składniki ponownie. AI podaje szacunki; sprawdź je przed dodaniem.
-                </Text>
-                {visionPhoto ? (
-                  <Image
-                    accessibilityLabel="Zdjęcie analizowanego posiłku"
-                    source={{ uri: visionPhoto.uri }}
-                    style={styles.visionPhoto}
-                  />
-                ) : null}
-                <TextInput
-                  accessibilityLabel="Doprecyzuj danie dla agenta AI"
-                  value={visionDescription}
-                  onChangeText={setVisionDescription}
-                  placeholder="np. Burger Drwala z McDonald's"
-                  placeholderTextColor="#68736B"
-                  selectionColor="#A3E635"
-                  maxLength={300}
-                  multiline
-                  textAlignVertical="top"
-                  style={styles.visionDescription}
-                />
-                <WorkoutButton
-                  label={analyzingPhoto ? 'Przeliczam…' : 'Przelicz ponownie'}
-                  onPress={() => { void recalculateVision(); }}
-                  disabled={(!visionPhoto && !visionDescription.trim()) || analyzingPhoto}
-                />
-                {visionError ? <Text style={dietUi.error}>{visionError}</Text> : null}
-              </ObsidianCard>
-            ) : null}
-            {visionDrafts.length ? (
+            {visionError ? <Text style={dietUi.error}>{visionError}</Text> : null}
+            {saveError && isDetailedVision ? <Text style={dietUi.error}>{saveError}</Text> : null}
+            {visionDrafts.length && isDetailedVision ? (
+              <AiEstimateResult
+                description={visionDescription}
+                hasPhoto={Boolean(visionPhoto)}
+                items={visionDrafts.map(({ item, grams }, index) => ({
+                  id: String(index),
+                  name: item.name,
+                  per100: visionNutrientsPer100(item),
+                  grams: parseGrams(grams) ?? 0,
+                  aiGrams: item.estimated_grams,
+                }))}
+                onChangeGrams={(id, grams) => changeVisionGrams(Number(id), String(grams))}
+                onRecalculate={(description) => { void recalculateVision(description); }}
+                recalculating={analyzingPhoto}
+                onAdd={() => { void saveVisionEntries(); }}
+                adding={saving}
+                addDisabled={!validVisionDrafts || !userId}
+                dailyGoal={targets}
+              />
+            ) : visionDrafts.length ? (
               <>
                 <Text style={dietUi.muted}>Sprawdź gramaturę każdego składnika przed zapisaniem.</Text>
                 {visionDrafts.map(({ item, grams }, index) => {
@@ -642,9 +644,7 @@ export default function DietAddScreen() {
                         label="GRAMATURA"
                         suffix="g"
                         value={grams}
-                        onChangeText={(value) => setVisionDrafts((current) => current.map((draft, draftIndex) => (
-                          draftIndex === index ? { ...draft, grams: value } : draft
-                        )))}
+                        onChangeText={(value) => changeVisionGrams(index, value)}
                         keyboardType="decimal-pad"
                       />
                       <Text style={dietUi.muted}>
@@ -761,7 +761,6 @@ const styles = StyleSheet.create({
   previewMacroValue: { color: '#F5F7F2', fontSize: 15, fontWeight: '800' },
   textButton: { alignItems: 'center', paddingVertical: 8 },
   textButtonLabel: { color: '#8A948C', fontSize: 13, fontWeight: '700' },
-  visionPhoto: { alignSelf: 'center', borderRadius: 16, height: 190, width: '100%' },
   visionThumbRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 8 },
   visionThumb: { borderRadius: 14, height: 76, width: 96 },
   visionThumbRemove: {
@@ -777,16 +776,4 @@ const styles = StyleSheet.create({
     width: 28,
   },
   visionThumbRemoveText: { color: '#F5F7F2', fontSize: 18, fontWeight: '800', lineHeight: 20 },
-  visionDescription: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderColor: 'rgba(163,230,53,0.25)',
-    borderRadius: 16,
-    borderWidth: 1,
-    color: '#F5F7F2',
-    fontSize: 14,
-    lineHeight: 20,
-    minHeight: 80,
-    padding: 12,
-    width: '100%',
-  },
 });

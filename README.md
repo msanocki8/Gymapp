@@ -42,6 +42,8 @@ Nick names are case-insensitive and limited to 3–24 ASCII letters, digits, `_`
 
 The AI Coach sends chat history and workout-plan context to the authenticated `/api/coach` server route, which calls Gemini 3.5 Flash-Lite. Set `GEMINI_API_KEY` in the local `.env` for development and in the server environment for deployment. This key is server-only: never use an `EXPO_PUBLIC_` prefix or commit its value. The route also verifies the caller's Supabase access token before using Gemini.
 
+Meal analysis diagnostics are stored in Supabase in `diet_vision_failures` for 14 days. Apply the database migration and set `SUPABASE_SERVICE_ROLE_KEY` as a server-only Vercel secret to enable persistence. The records contain the verified account ID, UTC timestamp, error code, HTTP status, elapsed time, input sizes and image format, Gemini attempts, and deployment ID. Session failures without a verified account and storage failures are reported in Vercel logs. Descriptions, photos and responses from Gemini are excluded.
+
 ### Deploying the web app to Vercel
 
 Vercel does not read your local `.env` file. In the Vercel project's **Settings → Environment Variables**, add `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` using the values from the Supabase project's API settings. Apply them to the environments you deploy (Production, and Preview if needed), then redeploy so Expo can embed them in the web build. Use only the public publishable/anon key; never add the service-role key. The Vercel build now stops with an explicit error if either variable is missing.
