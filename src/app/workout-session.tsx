@@ -20,7 +20,7 @@ import { ExerciseDetailModal } from '@/components/exercise-detail-modal';
 import { ExercisePickerModal } from '@/components/exercise-picker-modal';
 import { WorkoutSaveOverlay } from '@/components/workout-save-overlay';
 import { WorkoutProgressBox, WorkoutRestBar } from '@/components/workout-progress-box';
-import { ObsidianCard } from '@/components/obsidian-card';
+import { SetUndoToast, WorkoutExerciseCard } from '@/components/workout-exercise-card';
 import type { ExerciseProgressState } from '@/components/workout-progress-box';
 import type { SaveOverlayItem, SaveOverlayResult, SaveOverlayStatus } from '@/components/workout-save-overlay';
 import { MuscleVolumePanel } from '@/components/muscle-volume-panel';
@@ -33,8 +33,6 @@ import { trackingLabelsFor, useCustomExercises } from '@/lib/custom-exercise-sto
 
 const DEFAULT_SETS_PER_EXERCISE = 3;
 const DEFAULT_REST_SECONDS = 90;
-const seriesRowGradient = ['rgba(255, 255, 255, 0.025)', 'rgba(0, 0, 0, 0)'] as const;
-const seriesFieldGradient = ['rgba(255, 255, 255, 0.03)', 'rgba(0, 0, 0, 0)'] as const;
 const seriesButtonGlow: ViewStyle & { boxShadow?: string } = Platform.select({
   web: { boxShadow: '0 5px 18px rgba(34, 197, 94, 0.3)' },
   default: {
@@ -70,6 +68,22 @@ const exerciseAliases: Record<string, string> = {
 
 type SetStatus = 'pending' | 'completed';
 type ExerciseSetStatuses = SetStatus[][];
+
+function getRemainingSeconds(deadline: number) {
+  return Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+}
+
+function getRestDeadline(seconds: number) {
+  return seconds > 0 ? Date.now() + seconds * 1000 : null;
+}
+
+type RemovedSet = {
+  planId: string;
+  exerciseIndex: number;
+  setIndex: number;
+  set: WorkoutExerciseConfig['sets'][number];
+  status: SetStatus;
+};
 type SessionDraft = {
   exerciseConfigs: WorkoutExerciseConfig[];
   setStatuses: ExerciseSetStatuses;
@@ -318,6 +332,15 @@ export default function WorkoutSessionScreen() {
   const [selectedDetail, setSelectedDetail] = useState<Exercise | null>(null);
   const [keypadTarget, setKeypadTarget] = useState<KeypadTarget | null>(null);
   const [keypadValue, setKeypadValue] = useState('');
+  const [removedSet, setRemovedSet] = useState<RemovedSet | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (undoTimer.current !== null) clearTimeout(undoTimer.current);
+    if (advanceTimer.current !== null) clearTimeout(advanceTimer.current);
+    undoTimer.current = null;
+    advanceTimer.current = null;
+  }, [planId, isQuickStart]);
   const [analysisPeriod, setAnalysisPeriod] = useState<AnalysisPeriod>('session');
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -748,7 +771,7 @@ export default function WorkoutSessionScreen() {
 
   function setRestTimer(seconds: number) {
     const remaining = Math.max(0, Math.floor(seconds));
-    const deadline = remaining > 0 ? Date.now() + remaining * 1000 : null;
+    const deadline = getRestDeadline(remaining);
     restDeadline.current = deadline;
     setRestRemainingSeconds(remaining);
     if (remaining > 0) setRestTotalSeconds(remaining);
@@ -757,17 +780,56 @@ export default function WorkoutSessionScreen() {
 
   function getRestTimerRemaining() {
     const deadline = restDeadline.current;
-    return deadline === null ? 0 : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    return deadline === null ? 0 : getRemainingSeconds(deadline);
+  }
+
+  function getPreviousSets(config: WorkoutExerciseConfig) {
+    const exercise = config.name;
+    const currentExerciseId = config.exerciseId
+      ?? exerciseLibrary.find((item) => item.name === exercise)?.id
+      ?? exerciseAliases[exercise];
+    const previousByName = previousPerformanceByExercise.byName.get(exercise.trim().toLocaleLowerCase('pl-PL'));
+    const previousById = currentExerciseId
+      ? previousPerformanceByExercise.byId.get(currentExerciseId)
+      : undefined;
+    const sets = previousById
+      ?? (currentExerciseId && previousByName?.exerciseId && previousByName.exerciseId !== currentExerciseId
+        ? undefined
+        : previousByName?.sets);
+    return { exerciseId: currentExerciseId, sets };
+  }
+
+  function cancelExerciseAdvance() {
+    if (advanceTimer.current !== null) clearTimeout(advanceTimer.current);
+    advanceTimer.current = null;
   }
 
   function toggleSetCompleted(exerciseIndex: number, setIndex: number) {
+    const config = exerciseConfigs[exerciseIndex];
+    const set = config?.sets[setIndex];
+    if (!set) return;
+    cancelExerciseAdvance();
     const isCompleted = setStatuses[exerciseIndex]?.[setIndex] === 'completed';
     updateDraft((current) => {
       const statuses = current.setStatuses.map((exercise) => [...exercise]);
       statuses[exerciseIndex][setIndex] = isCompleted ? 'pending' : 'completed';
       return { ...current, setStatuses: statuses };
     });
-    if (!isCompleted) setRestTimer(DEFAULT_REST_SECONDS);
+    if (isCompleted) return;
+
+    const previousSet = getPreviousSets(config).sets?.[setIndex];
+    if (previousSet && (!set.weight || !set.reps)) applyPreviousSet(exerciseIndex, setIndex, previousSet);
+    setRestTimer(DEFAULT_REST_SECONDS);
+    const after = setStatuses[exerciseIndex].map((status, index) => index === setIndex ? 'completed' : status);
+    if (!areAllSetsCompleted(after)) return;
+
+    advanceTimer.current = setTimeout(() => {
+      advanceTimer.current = null;
+      const latest = draftsByPlanRef.current[activePlan.id]?.setStatuses;
+      if (!latest || !areAllSetsCompleted(latest[exerciseIndex] ?? [])) return;
+      const next = latest.findIndex((statuses, index) => index > exerciseIndex && !areAllSetsCompleted(statuses));
+      setExpandedExerciseIndex((current) => current === exerciseIndex ? (next >= 0 ? next : null) : current);
+    }, 800);
   }
 
   function addExercise(exercise: Exercise) {
@@ -802,6 +864,11 @@ export default function WorkoutSessionScreen() {
       }
       return;
     }
+    cancelExerciseAdvance();
+    setRemovedSet((current) => {
+      if (!current || current.exerciseIndex === index) return null;
+      return current.exerciseIndex > index ? { ...current, exerciseIndex: current.exerciseIndex - 1 } : current;
+    });
     updateDraft((current) => ({
       ...current,
       exerciseConfigs: current.exerciseConfigs.filter((_, currentIndex) => currentIndex !== index),
@@ -818,6 +885,12 @@ export default function WorkoutSessionScreen() {
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= exerciseConfigs.length) return;
 
+    cancelExerciseAdvance();
+    setRemovedSet((current) => {
+      if (current?.exerciseIndex === index) return { ...current, exerciseIndex: targetIndex };
+      if (current?.exerciseIndex === targetIndex) return { ...current, exerciseIndex: index };
+      return current;
+    });
     updateDraft((current) => {
       const exerciseConfigs = [...current.exerciseConfigs];
       const [movedConfig] = exerciseConfigs.splice(index, 1);
@@ -840,6 +913,7 @@ export default function WorkoutSessionScreen() {
   }
 
   function toggleExercise(index: number) {
+    cancelExerciseAdvance();
     setExpandedExerciseIndex((current) => current === index ? null : index);
   }
 
@@ -864,6 +938,7 @@ export default function WorkoutSessionScreen() {
   }
 
   function addSet(exerciseIndex: number) {
+    cancelExerciseAdvance();
     updateDraft((current) => {
       const configs = [...current.exerciseConfigs];
       const previousSet = configs[exerciseIndex].sets[configs[exerciseIndex].sets.length - 1];
@@ -882,8 +957,9 @@ export default function WorkoutSessionScreen() {
   }
 
   function removeSet(exerciseIndex: number, setIndex: number) {
-    if ((exerciseConfigs[exerciseIndex]?.sets.length ?? 0) <= 1) return;
     updateDraft((current) => {
+      const exercise = current.exerciseConfigs[exerciseIndex];
+      if (!exercise?.sets[setIndex] || exercise.sets.length <= 1) return current;
       const configs = [...current.exerciseConfigs];
       configs[exerciseIndex] = {
         ...configs[exerciseIndex],
@@ -893,6 +969,48 @@ export default function WorkoutSessionScreen() {
       statuses[exerciseIndex] = statuses[exerciseIndex].filter((_, index) => index !== setIndex);
       return { ...current, exerciseConfigs: configs, setStatuses: statuses };
     });
+  }
+
+  function removeSetWithUndo(exerciseIndex: number, setIndex: number) {
+    const config = exerciseConfigs[exerciseIndex];
+    const set = config?.sets[setIndex];
+    if (!set || config.sets.length <= 1) return;
+    cancelExerciseAdvance();
+    removeSet(exerciseIndex, setIndex);
+    setKeypadTarget(null);
+    setRemovedSet({
+      planId: activePlan.id,
+      exerciseIndex,
+      setIndex,
+      set,
+      status: setStatuses[exerciseIndex]?.[setIndex] ?? 'pending',
+    });
+    if (undoTimer.current !== null) clearTimeout(undoTimer.current);
+    undoTimer.current = setTimeout(() => {
+      undoTimer.current = null;
+      setRemovedSet(null);
+    }, 4000);
+  }
+
+  function undoRemoveSet() {
+    if (!removedSet || removedSet.planId !== activePlan.id || undoTimer.current === null) return;
+    clearTimeout(undoTimer.current);
+    undoTimer.current = null;
+    cancelExerciseAdvance();
+    const { exerciseIndex, setIndex, set, status } = removedSet;
+    updateDraft((current) => {
+      const exercise = current.exerciseConfigs[exerciseIndex];
+      if (!exercise) return current;
+      const configs = [...current.exerciseConfigs];
+      const sets = [...exercise.sets];
+      sets.splice(setIndex, 0, set);
+      configs[exerciseIndex] = { ...exercise, sets };
+      const statuses = current.setStatuses.map((row) => [...row]);
+      statuses[exerciseIndex].splice(setIndex, 0, status);
+      return { ...current, exerciseConfigs: configs, setStatuses: statuses };
+    });
+    setKeypadTarget(null);
+    setRemovedSet(null);
   }
 
   function updateSetValue(exerciseIndex: number, setIndex: number, field: 'weight' | 'reps', value: string) {
@@ -912,8 +1030,8 @@ export default function WorkoutSessionScreen() {
       const currentSet = sets[setIndex];
       sets[setIndex] = {
         ...currentSet,
-        weight: previousSet.weight || currentSet.weight,
-        reps: previousSet.reps || currentSet.reps,
+        weight: currentSet.weight || previousSet.weight,
+        reps: currentSet.reps || previousSet.reps,
       };
       configs[exerciseIndex] = { ...configs[exerciseIndex], sets };
       return { ...current, exerciseConfigs: configs };
@@ -922,6 +1040,7 @@ export default function WorkoutSessionScreen() {
   }
 
   function openKeypad(target: KeypadTarget) {
+    cancelExerciseAdvance();
     setKeypadTarget(target);
     setKeypadValue(exerciseConfigs[target.exerciseIndex]?.sets[target.setIndex]?.[target.field] ?? '');
   }
@@ -1199,219 +1318,32 @@ export default function WorkoutSessionScreen() {
         )}
         <View className="w-full min-w-0" style={styles.exerciseList}>
           {exerciseConfigs.map((exerciseConfig, index) => {
-            const exercise = exerciseConfig.name;
-            const currentExerciseId = exerciseConfig.exerciseId
-              ?? exerciseLibrary.find((item) => item.name === exercise)?.id
-              ?? exerciseAliases[exercise];
-            const labels = trackingLabelsFor(currentExerciseId);
-            const previousByName = previousPerformanceByExercise.byName.get(exercise.trim().toLocaleLowerCase('pl-PL'));
-            const previousById = currentExerciseId
-              ? previousPerformanceByExercise.byId.get(currentExerciseId)
-              : undefined;
-            const previousSets = previousById
-              ?? (currentExerciseId && previousByName?.exerciseId && previousByName.exerciseId !== currentExerciseId
-                ? undefined
-                : previousByName?.sets);
-            const exerciseStatuses = setStatuses[index] ?? [];
-            const isExpanded = expandedExerciseIndex === index;
-            const isExerciseCompleted = areAllSetsCompleted(exerciseStatuses);
+            const { exerciseId, sets: previousSets } = getPreviousSets(exerciseConfig);
+            const labels = trackingLabelsFor(exerciseId);
             return (
-              <ObsidianCard
-                key={`${activePlan.id}-${index}`}
-                highlighted={isExpanded}
-                contentStyle={styles.exerciseCardContent}>
-                <View className="w-full min-w-0 flex-row items-center overflow-hidden" style={styles.exerciseHeader}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Szczegóły ćwiczenia: ${exercise}`}
-                    onPress={() => openExerciseDetails(index)}
-                    className="shrink-0 active:opacity-75"
-                    style={[styles.exerciseNumber, isExpanded && styles.exerciseNumberActive, isExerciseCompleted && styles.exerciseNumberDone]}>
-                    <Text style={[styles.exerciseNumberText, isExpanded && styles.exerciseNumberTextActive, isExerciseCompleted && styles.exerciseNumberTextDone]}>
-                      {String(index + 1).padStart(2, '0')}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Pokaż szczegóły ćwiczenia ${exercise}${isExerciseCompleted ? ', ukończone' : ''}`}
-                    onPress={() => openExerciseDetails(index)}
-                    className="min-w-0 flex-1 shrink overflow-hidden active:opacity-75"
-                    style={styles.exerciseCopy}>
-                    <Text className="w-full min-w-0 shrink" style={styles.exerciseName} numberOfLines={2} ellipsizeMode="tail" maxFontSizeMultiplier={1.15}>
-                      {exercise}
-                    </Text>
-                    <View className="min-w-0 flex-row flex-wrap items-center" style={styles.exerciseSummary}>
-                      <View className="shrink-0 flex-row" style={styles.setDots}>
-                        {exerciseStatuses.map((status, setIndex) => (
-                          <View
-                            key={`${exercise}-${setIndex}`}
-                            style={[
-                              styles.setDot,
-                              status === 'completed' && styles.setDotCompleted,
-                            ]}
-                          />
-                        ))}
-                      </View>
-                      <Text className="min-w-0 shrink" style={styles.exerciseSubtext} numberOfLines={1} ellipsizeMode="tail">
-                        {exerciseStatuses.filter((status) => status === 'completed').length}/{exerciseStatuses.length} serie
-                      </Text>
-                      {isExerciseCompleted ? (
-                        <View style={styles.exerciseCompletedBadge}>
-                          <Text accessibilityLabel="Ćwiczenie ukończone" style={styles.exerciseCompletedLabel}>UKOŃCZONE ✓</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                  </Pressable>
-                  {isEditingExercises && (
-                    <View style={styles.moveExerciseActions}>
-                      {index > 0 && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Przenieś ${exercise} wyżej`}
-                          onPress={() => moveExercise(index, -1)}
-                          className="items-center justify-center rounded-xl border border-lime-400/25 bg-lime-400/10 active:opacity-70"
-                          style={styles.moveExerciseButton}>
-                          <Text style={styles.moveExerciseArrow}>↑</Text>
-                        </Pressable>
-                      )}
-                      {index < exerciseConfigs.length - 1 && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Przenieś ${exercise} niżej`}
-                          onPress={() => moveExercise(index, 1)}
-                          className="items-center justify-center rounded-xl border border-lime-400/25 bg-lime-400/10 active:opacity-70"
-                          style={styles.moveExerciseButton}>
-                          <Text style={styles.moveExerciseArrow}>↓</Text>
-                        </Pressable>
-                      )}
-                    </View>
-                  )}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${exercise}, ${isExpanded ? 'zwiń' : 'rozwiń'} serie`}
-                    accessibilityState={{ expanded: isExpanded }}
-                    onPress={() => toggleExercise(index)}
-                    className="shrink-0 active:opacity-75"
-                    style={[styles.expandButton, isExpanded && styles.expandButtonActive]}>
-                    <Text style={[styles.expandArrow, isExpanded && styles.expandArrowActive]}>
-                      {isExpanded ? '−' : '+'}
-                    </Text>
-                  </Pressable>
-                  {isEditingExercises && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Usuń ćwiczenie ${exercise}`}
-                      onPress={() => removeExercise(index)}
-                      className="shrink-0 items-center justify-center rounded-full bg-red-500/15 active:opacity-70"
-                      style={styles.removeExerciseButton}>
-                      <Text style={styles.removeExerciseText}>×</Text>
-                    </Pressable>
-                  )}
-                </View>
-                {isExpanded && (
-                  <View>
-                    <View style={styles.setList}>
-                    {exerciseStatuses.map((status, setIndex) => {
-                      const previousSet = previousSets?.[setIndex];
-                      const previousValue = previousSet
-                        ? [labels.weight && previousSet.weight && `${previousSet.weight} ${labels.weight.toLowerCase()}`,
-                            previousSet.reps && `${previousSet.reps} ${labels.reps.toLowerCase()}`]
-                          .filter(Boolean)
-                          .join(' × ')
-                        : '';
-                      return (
-                      <View
-                        key={`${exercise}-set-${setIndex}`}
-                        className="overflow-hidden rounded-2xl"
-                        style={[styles.setRow, setIndex === exerciseStatuses.length - 1 && styles.setRowLast]}>
-                        <LinearGradient
-                          colors={seriesRowGradient}
-                          style={[StyleSheet.absoluteFill, styles.setRowGradient]}
-                        />
-                        <View className="min-w-0 flex-row items-center justify-between">
-                          <Text style={styles.setName}>SERIA {String(setIndex + 1).padStart(2, '0')}</Text>
-                          {previousSet && previousValue ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Uzupełnij serię ${setIndex + 1} ostatnim wynikiem: ${previousValue}`}
-                              accessibilityHint="Skopiuje poprzedni ciężar i liczbę powtórzeń do tej serii."
-                              onPress={() => applyPreviousSet(index, setIndex, previousSet)}
-                              hitSlop={8}
-                              style={styles.previousButton}>
-                              <Text style={styles.previousValue} numberOfLines={1}>
-                                OSTATNIO · {previousValue} · UŻYJ
-                              </Text>
-                            </Pressable>
-                          ) : (
-                            <Text style={styles.previousValue} numberOfLines={1}>OSTATNIO · —</Text>
-                          )}
-                        </View>
-                        <View className="min-w-0 flex-row items-end" style={styles.setEditRow}>
-                          {labels.weight !== null && <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`${labels.weightKeypad}, seria ${setIndex + 1}, obecnie ${exerciseConfig?.sets[setIndex]?.weight || '—'}`}
-                            onPress={() => openKeypad({ exerciseIndex: index, setIndex, field: 'weight' })}
-                            className="min-w-0 flex-1 active:opacity-75"
-                            style={styles.valueButton}>
-                            <LinearGradient
-                              colors={seriesFieldGradient}
-                              style={[StyleSheet.absoluteFill, styles.valueButtonGradient]}
-                            />
-                            <Text style={styles.valueLabel}>{labels.weight}</Text>
-                            <Text style={styles.valueText} numberOfLines={1}>{exerciseConfig?.sets[setIndex]?.weight || '—'}</Text>
-                          </Pressable>}
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`${labels.repsKeypad}, seria ${setIndex + 1}, obecnie ${exerciseConfig?.sets[setIndex]?.reps || '—'}`}
-                            onPress={() => openKeypad({ exerciseIndex: index, setIndex, field: 'reps' })}
-                            className="min-w-0 flex-1 active:opacity-75"
-                            style={styles.valueButton}>
-                            <LinearGradient
-                              colors={seriesFieldGradient}
-                              style={[StyleSheet.absoluteFill, styles.valueButtonGradient]}
-                            />
-                            <Text style={styles.valueLabel}>{labels.reps}</Text>
-                            <Text style={styles.valueText} numberOfLines={1}>{exerciseConfig?.sets[setIndex]?.reps || '—'}</Text>
-                          </Pressable>
-                          <Pressable
-                            accessibilityRole="checkbox"
-                            accessibilityLabel={`Seria ${setIndex + 1}: ${status === 'completed' ? 'wykonana' : 'niewykonana'}`}
-                            accessibilityState={{ checked: status === 'completed' }}
-                            onPress={() => toggleSetCompleted(index, setIndex)}
-                            className="active:opacity-75"
-                            style={[
-                              styles.statusButton,
-                              status === 'completed' && styles.statusButtonCompleted,
-                            ]}>
-                            <Text style={[styles.statusButtonText, status === 'completed' && styles.statusTextActive]}>
-                              {status === 'completed' ? '✓' : ''}
-                            </Text>
-                          </Pressable>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Usuń serię ${setIndex + 1}`}
-                            disabled={exerciseStatuses.length <= 1}
-                            onPress={() => removeSet(index, setIndex)}
-                            className="active:opacity-75"
-                            style={[styles.deleteSetButton, exerciseStatuses.length <= 1 && styles.disabledDeleteSetButton]}>
-                            <Text style={styles.deleteSetText}>−</Text>
-                          </Pressable>
-                        </View>
-                      </View>
-                      );
-                    })}
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Dodaj serię do ${exercise}`}
-                      onPress={() => addSet(index)}
-                      className="mb-3 mt-2 flex-row items-center justify-center active:opacity-75"
-                      style={styles.addSetButton}>
-                      <Text style={styles.addSetText}>＋ DODAJ SERIĘ</Text>
-                    </Pressable>
-                    </View>
-                  </View>
-                )}
-              </ObsidianCard>
+              <WorkoutExerciseCard
+                key={[activePlan.id, index, exerciseId ?? exerciseConfig.name].join(':')}
+                index={index}
+                name={exerciseConfig.name}
+                sets={exerciseConfig.sets}
+                statuses={setStatuses[index] ?? []}
+                previousSets={previousSets}
+                expanded={expandedExerciseIndex === index}
+                editing={isEditingExercises}
+                isFirst={index === 0}
+                isLast={index === exerciseConfigs.length - 1}
+                weightLabel={labels.weight}
+                repsLabel={labels.reps}
+                activeField={keypadTarget?.exerciseIndex === index ? keypadTarget : null}
+                onToggleExpand={() => toggleExercise(index)}
+                onDetails={() => openExerciseDetails(index)}
+                onOpenKeypad={(setIndex, field) => openKeypad({ exerciseIndex: index, setIndex, field })}
+                onToggleSet={(setIndex) => toggleSetCompleted(index, setIndex)}
+                onAddSet={() => addSet(index)}
+                onRemoveSet={(setIndex) => removeSetWithUndo(index, setIndex)}
+                onMove={(direction) => moveExercise(index, direction)}
+                onRemoveExercise={() => removeExercise(index)}
+              />
             );
           })}
         </View>
@@ -1560,6 +1492,12 @@ export default function WorkoutSessionScreen() {
           </View>
         </View>
       )}
+      <SetUndoToast
+        visible={removedSet?.planId === activePlan.id && !keypadTarget && !saveOverlay}
+        text={removedSet ? `Usunięto serię ${removedSet.setIndex + 1}` : ''}
+        onUndo={undoRemoveSet}
+        bottom={showMiniRestTimer ? 88 : 24}
+      />
       {saveOverlay ? (
         <WorkoutSaveOverlay
           items={saveOverlay.items}
@@ -1572,13 +1510,6 @@ export default function WorkoutSessionScreen() {
 }
 
 const styles = StyleSheet.create({
-  exerciseNumberTextDone: {
-    color: '#06210D',
-  },
-  exerciseNumberDone: {
-    backgroundColor: '#A3E635',
-    borderColor: '#A3E635',
-  },
   keyboard: {
     flex: 1,
   },
@@ -1860,278 +1791,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.9,
   },
-  exerciseList: {
-    gap: 10,
-  },
-  exerciseCardContent: {
-    position: 'relative',
-  },
-  exerciseHeader: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    minHeight: 72,
-    paddingLeft: 14,
-    paddingRight: 12,
-    paddingVertical: 13,
-  },
-  exerciseNumber: {
-    alignItems: 'center',
-    backgroundColor: '#0A0D0B',
-    borderColor: 'rgba(163,230,53,0.30)',
-    borderRadius: 13,
-    borderWidth: 1,
-    height: 40,
-    justifyContent: 'center',
-    marginRight: 12,
-    width: 40,
-  },
-  exerciseNumberActive: {
-    borderColor: 'rgba(163,230,53,0.65)',
-  },
-  exerciseNumberText: {
-    color: '#A3E635',
-    fontSize: 13,
-    fontVariant: ['tabular-nums'],
-    fontWeight: '900',
-  },
-  exerciseNumberTextActive: {
-    color: '#BEF264',
-  },
-  exerciseCopy: {
-    flex: 1,
-    minWidth: 0,
-    paddingRight: 11,
-  },
-  moveExerciseActions: {
-    alignItems: 'center',
-    gap: 5,
-    marginLeft: 4,
-  },
-  moveExerciseButton: {
-    height: 32,
-    width: 34,
-  },
-  moveExerciseArrow: {
-    color: workoutColors.neon,
-    fontSize: 19,
-    fontWeight: '900',
-    lineHeight: 22,
-  },
-  exerciseName: {
-    color: '#F5F7F6',
-    fontSize: 14.5,
-    fontWeight: '800',
-    lineHeight: 19,
-  },
-  exerciseSummary: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 9,
-    marginTop: 6,
-  },
-  setDots: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 3,
-    width: 72,
-  },
-  setDot: {
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 3,
-    flex: 1,
-    height: 5,
-  },
-  setDotCompleted: {
-    backgroundColor: '#4ADE80',
-  },
-  exerciseSubtext: {
-    color: '#8A948C',
-    fontSize: 11.5,
-    fontVariant: ['tabular-nums'],
-    fontWeight: '700',
-  },
-  exerciseCompletedLabel: {
-    color: '#D9F99D',
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-  exerciseCompletedBadge: {
-    backgroundColor: 'rgba(163,230,53,0.14)',
-    borderColor: 'rgba(163,230,53,0.45)',
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  expandButton: {
-    alignItems: 'center',
-    backgroundColor: '#0B0D0B',
-    borderColor: 'rgba(255,255,255,0.10)',
-    borderRadius: 13,
-    borderWidth: 1,
-    height: 44,
-    justifyContent: 'center',
-    width: 44,
-  },
-  expandButtonActive: {
-    borderColor: 'rgba(163,230,53,0.45)',
-  },
-  expandArrow: {
-    color: '#C9D1CB',
-    fontSize: 22,
-    fontWeight: '500',
-    lineHeight: 26,
-  },
-  expandArrowActive: {
-    color: '#A3E635',
-  },
-  removeExerciseButton: {
-    height: 38,
-    marginLeft: 8,
-    width: 38,
-  },
-  removeExerciseText: {
-    color: '#FCA5A5',
-    fontSize: 24,
-    fontWeight: '700',
-    lineHeight: 28,
-    marginTop: -2,
-  },
-  setList: {
-    borderTopColor: 'rgba(255,255,255,0.08)',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
-    paddingTop: 10,
-  },
-  setRow: {
-    borderColor: 'rgba(255,255,255,0.06)',
-    borderRadius: 16,
-    borderWidth: 1,
-    gap: 8,
-    marginBottom: 8,
-    padding: 10,
-  },
-  setRowLast: {
-    marginBottom: 0,
-  },
-  setRowGradient: {
-    borderRadius: 15,
-    pointerEvents: 'none',
-  },
-  setName: {
-    color: '#8A948C',
-    fontSize: 10.5,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-  previousValue: {
-    color: '#83F3C0',
-    flexShrink: 1,
-    fontSize: 9,
-    fontWeight: '700',
-  },
-  previousButton: {
-    alignItems: 'flex-end',
-    flexShrink: 1,
-    marginLeft: 8,
-  },
-  setEditRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 8,
-  },
-  valueButton: {
-    alignItems: 'center',
-    backgroundColor: '#0B0D0B',
-    borderColor: 'rgba(255,255,255,0.10)',
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: 4,
-    height: 44,
-    justifyContent: 'center',
-    minWidth: 0,
-    overflow: 'hidden',
-    paddingHorizontal: 8,
-  },
-  valueButtonGradient: {
-    borderRadius: 12,
-    pointerEvents: 'none',
-  },
-  valueLabel: {
-    color: '#7F8983',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  valueText: {
-    color: '#F5F7F6',
-    fontSize: 15,
-    fontVariant: ['tabular-nums'],
-    fontWeight: '900',
-  },
-  setActions: {
-    flexDirection: 'row',
-    gap: 8,
-    marginLeft: 12,
-  },
-  statusButton: {
-    alignItems: 'center',
-    backgroundColor: 'transparent',
-    borderColor: 'rgba(255,255,255,0.22)',
-    borderRadius: 22,
-    borderWidth: 2,
-    height: 44,
-    justifyContent: 'center',
-    width: 44,
-  },
-  statusButtonCompleted: {
-    backgroundColor: '#A3E635',
-    borderColor: '#A3E635',
-  },
-  statusButtonText: {
-    color: '#5D665F',
-    fontSize: 18,
-    fontWeight: '900',
-    lineHeight: 22,
-  },
-  statusTextActive: {
-    color: '#06210D',
-  },
-  deleteSetButton: {
-    alignItems: 'center',
-    backgroundColor: 'rgba(248,113,113,0.06)',
-    borderColor: 'rgba(248,113,113,0.3)',
-    borderRadius: 12,
-    borderWidth: 1,
-    height: 44,
-    justifyContent: 'center',
-    width: 34,
-  },
-  disabledDeleteSetButton: {
-    opacity: 0.4,
-  },
-  deleteSetText: {
-    color: '#FF8888',
-    fontSize: 20,
-    fontWeight: '700',
-    lineHeight: 22,
-  },
-  addSetButton: {
-    alignItems: 'center',
-    borderColor: 'rgba(163,230,53,0.40)',
-    borderRadius: 14,
-    borderStyle: 'dashed',
-    borderWidth: 1.5,
-    justifyContent: 'center',
-    minHeight: 48,
-  },
-  addSetText: {
-    color: '#A3E635',
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
+  exerciseList: { gap: 12 },
   restCard: {
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
     borderColor: 'rgba(255,255,255,0.12)',

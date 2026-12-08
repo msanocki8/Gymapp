@@ -5,14 +5,12 @@
  */
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentRef, ReactNode, Ref } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentRef, Ref } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   Keyboard,
   KeyboardAvoidingView,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -42,7 +40,7 @@ const LIME = '#A3E635';
 const GREEN = '#22C55E';
 const SUB = '#9AA59E';
 const MUTE = '#5F6A63';
-const DELETE_WIDTH = 78;
+const TOOL_SIZE = 28;
 
 type ActiveCell = { exerciseIndex: number; setIndex: number; field: KeypadField };
 
@@ -596,48 +594,47 @@ function ExerciseCard({ config, index, isFirst, isLast, activeCell, activeFieldR
           {timed ? null : <Text style={[styles.setsHeadText, styles.colValue]}>{labels.weight === 'KG' ? 'CIĘŻAR' : 'DOCIĄŻENIE'}</Text>}
           {timed ? null : <View style={styles.colTimes} />}
           <Text style={[styles.setsHeadText, styles.colValue]}>{timed ? 'CZAS' : 'POWT.'}</Text>
+          <View style={styles.setDeleteCol} />
         </View>
         {config.sets.map((set, setIndex) => (
-          <SwipeToDelete
-            key={setIndex}
-            disabled={config.sets.length <= 1}
-            label={`Usuń serię ${setIndex + 1}`}
-            onDelete={() => onRemoveSet(setIndex)}>
-            <View style={styles.setRow}>
-              <View style={styles.colBadge}>
-                <View style={styles.badge}>
-                  <Text style={styles.badgeText}>{setIndex + 1}</Text>
-                </View>
+          <View key={setIndex} style={styles.setRow}>
+            <View style={styles.colBadge}>
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{setIndex + 1}</Text>
               </View>
-              {timed ? null : (
-                <>
-                  <ValueButton
-                    value={set.weight}
-                    unit="kg"
-                    active={activeCell?.setIndex === setIndex && activeCell.field === 'weight'}
-                    activeFieldRef={activeFieldRef}
-                    accessibilityLabel={`Seria ${setIndex + 1}, ciężar`}
-                    onPress={() => onCell(setIndex, 'weight')}
-                  />
-                  <Text style={[styles.colTimes, styles.times]}>×</Text>
-                </>
-              )}
-              <ValueButton
-                value={set.reps}
-                unit={timed ? 's' : 'powt.'}
-                active={activeCell?.setIndex === setIndex && activeCell.field === 'reps'}
-                activeFieldRef={activeFieldRef}
-                accessibilityLabel={`Seria ${setIndex + 1}, ${timed ? 'czas' : 'powtórzenia'}`}
-                onPress={() => onCell(setIndex, 'reps')}
-              />
             </View>
-          </SwipeToDelete>
+            {timed ? null : (
+              <>
+                <ValueButton
+                  value={set.weight}
+                  unit="kg"
+                  active={activeCell?.setIndex === setIndex && activeCell.field === 'weight'}
+                  activeFieldRef={activeFieldRef}
+                  accessibilityLabel={`Seria ${setIndex + 1}, ciężar`}
+                  onPress={() => onCell(setIndex, 'weight')}
+                />
+                <Text style={[styles.colTimes, styles.times]}>×</Text>
+              </>
+            )}
+            <ValueButton
+              value={set.reps}
+              unit={timed ? 's' : 'powt.'}
+              active={activeCell?.setIndex === setIndex && activeCell.field === 'reps'}
+              activeFieldRef={activeFieldRef}
+              accessibilityLabel={`Seria ${setIndex + 1}, ${timed ? 'czas' : 'powtórzenia'}`}
+              onPress={() => onCell(setIndex, 'reps')}
+            />
+            <View style={styles.setDeleteCol}>
+              {config.sets.length > 1 ? (
+                <ToolButton label="✕" accessibilityLabel={`Usuń serię ${setIndex + 1}`} danger onPress={() => onRemoveSet(setIndex)} />
+              ) : null}
+            </View>
+          </View>
         ))}
         <View style={styles.setsFoot}>
           <Pressable accessibilityRole="button" onPress={onAddSet} hitSlop={6} disabled={config.sets.length >= MAX_SET_COUNT}>
             <Text style={styles.addSetText}>＋ Dodaj serię</Text>
           </Pressable>
-          {config.sets.length > 1 ? <Text style={styles.setsHint}>← przesuń serię, żeby usunąć</Text> : null}
         </View>
       </View>
     </ObsidianCard>
@@ -663,49 +660,6 @@ function ValueButton({ value, unit, active, activeFieldRef, accessibilityLabel, 
       <Text style={[styles.valueText, empty && styles.valueEmpty]}>{empty ? '—' : toDisplay(value)}</Text>
       {empty ? null : <Text style={styles.valueUnit}>{unit}</Text>}
     </Pressable>
-  );
-}
-
-/** Przesunięcie wiersza w lewo odsłania „Usuń” (PanResponder – działa na telefonie i w przeglądarce). */
-function SwipeToDelete({ children, disabled, label, onDelete }: {
-  children: ReactNode;
-  disabled: boolean;
-  label: string;
-  onDelete: () => void;
-}) {
-  const [offset] = useState(() => new Animated.Value(0));
-  const [isOpen, setOpen] = useState(false);
-  const settle = useCallback((toOpen: boolean) => {
-    setOpen(toOpen);
-    Animated.spring(offset, { toValue: toOpen ? -DELETE_WIDTH : 0, useNativeDriver: Platform.OS !== 'web', bounciness: 0, speed: 18 }).start();
-  }, [offset]);
-  const responder = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_, gesture) => !disabled && Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
-    onPanResponderMove: (_, gesture) => {
-      const base = isOpen ? -DELETE_WIDTH : 0;
-      offset.setValue(Math.min(0, Math.max(-DELETE_WIDTH - 12, base + gesture.dx)));
-    },
-    onPanResponderRelease: (_, gesture) => {
-      const base = isOpen ? -DELETE_WIDTH : 0;
-      settle(base + gesture.dx < -DELETE_WIDTH / 2);
-    },
-    onPanResponderTerminate: () => settle(isOpen),
-  }), [disabled, isOpen, offset, settle]);
-
-  return (
-    <View
-      style={styles.swipe}
-      accessibilityActions={disabled ? undefined : [{ name: 'delete', label }]}
-      onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === 'delete') onDelete(); }}>
-      {disabled ? null : (
-        <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityElementsHidden={!isOpen} importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'} tabIndex={isOpen ? 0 : -1} disabled={!isOpen} onPress={() => { settle(false); onDelete(); }} style={styles.swipeDelete}>
-          <Text style={styles.swipeDeleteText}>Usuń</Text>
-        </Pressable>
-      )}
-      <Animated.View style={[styles.swipeFront, { transform: [{ translateX: offset }] }]} {...responder.panHandlers}>
-        {children}
-      </Animated.View>
-    </View>
   );
 }
 
@@ -775,7 +729,7 @@ const styles = StyleSheet.create({
   cardTitle: { color: workoutColors.text, fontSize: 14.5, fontWeight: '900', lineHeight: 18 },
   cardMeta: { color: SUB, fontSize: 11, marginTop: 2 },
   tools: { flexDirection: 'row', gap: 4 },
-  tool: { alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.03)', borderColor: 'rgba(255,255,255,0.08)', borderRadius: 9, borderWidth: 1, height: 28, justifyContent: 'center', width: 28 },
+  tool: { alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.03)', borderColor: 'rgba(255,255,255,0.08)', borderRadius: 9, borderWidth: 1, height: TOOL_SIZE, justifyContent: 'center', width: TOOL_SIZE },
   toolDisabled: { opacity: 0.3 },
   toolText: { color: SUB, fontSize: 12, fontWeight: '800' },
   toolTextDanger: { color: '#FCA5A5' },
@@ -786,7 +740,8 @@ const styles = StyleSheet.create({
   colBadge: { alignItems: 'center', width: 34 },
   colValue: { flex: 1 },
   colTimes: { width: 18 },
-  setRow: { alignItems: 'center', backgroundColor: '#0B0E0C', flexDirection: 'row', paddingHorizontal: 10, paddingVertical: 3 },
+  setRow: { alignItems: 'center', backgroundColor: '#0B0E0C', borderTopColor: 'rgba(255,255,255,0.045)', borderTopWidth: 1, flexDirection: 'row', paddingHorizontal: 10, paddingVertical: 3 },
+  setDeleteCol: { marginLeft: 8, width: TOOL_SIZE },
   badge: { alignItems: 'center', backgroundColor: 'rgba(163,230,53,0.12)', borderRadius: 8, height: 24, justifyContent: 'center', width: 24 },
   badgeText: { color: LIME, fontSize: 12, fontWeight: '900' },
   times: { color: MUTE, fontWeight: '800', textAlign: 'center' },
@@ -796,13 +751,8 @@ const styles = StyleSheet.create({
   valueText: { color: workoutColors.text, fontSize: 17, fontVariant: ['tabular-nums'], fontWeight: '900' },
   valueEmpty: { color: '#3D4640' },
   valueUnit: { color: MUTE, fontSize: 10.5, fontWeight: '800', marginTop: 3 },
-  swipe: { borderTopColor: 'rgba(255,255,255,0.045)', borderTopWidth: 1, overflow: 'hidden' },
-  swipeDelete: { alignItems: 'center', backgroundColor: '#7F1D1D', bottom: 0, justifyContent: 'center', position: 'absolute', right: 0, top: 0, width: DELETE_WIDTH },
-  swipeDeleteText: { color: '#FECACA', fontSize: 12, fontWeight: '900' },
-  swipeFront: { backgroundColor: '#0B0E0C' },
   setsFoot: { alignItems: 'center', borderTopColor: 'rgba(255,255,255,0.045)', borderTopWidth: 1, flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 9, paddingHorizontal: 12, paddingTop: 8 },
   addSetText: { color: LIME, fontSize: 12.5, fontWeight: '800' },
-  setsHint: { color: MUTE, fontSize: 10.5 },
 
   addMore: { alignItems: 'center', borderColor: 'rgba(163,230,53,0.4)', borderRadius: 15, borderStyle: 'dashed', borderWidth: 1.5, height: 50, justifyContent: 'center', marginTop: 1 },
   addMorePressed: { backgroundColor: 'rgba(163,230,53,0.05)' },

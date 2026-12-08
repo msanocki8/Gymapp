@@ -418,11 +418,9 @@ function Chip({ label, dot, active, onPress }: { label: string; dot?: string; ac
 
 function Thumb({ exercise, size, height }: { exercise: Exercise; size: number; height?: number }) {
   const source = imageSource(exercise.image);
-  const color = isCustomExerciseId(exercise.id) ? LIME : CATEGORY_COLORS[exercise.category];
   return (
     <View style={[styles.thumb, { width: size, height: height ?? size }]}>
       {source ? <Image source={source} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <DumbbellIcon />}
-      <View style={[styles.thumbBar, { backgroundColor: color }]} />
     </View>
   );
 }
@@ -618,7 +616,6 @@ const styles = StyleSheet.create({
   rowPicked: { borderColor: LIME },
   rowInPlan: { opacity: 0.5 },
   thumb: { alignItems: 'center', backgroundColor: '#1A201C', borderRadius: 12, justifyContent: 'center', overflow: 'hidden' },
-  thumbBar: { borderRadius: 2, bottom: 3, height: 3, left: 4, position: 'absolute', right: 4 },
   rowTitleLine: { alignItems: 'center', flexDirection: 'row', gap: 6 },
   rowTitle: { color: workoutColors.text, flexShrink: 1, fontSize: 13.5, fontWeight: '800' },
   rowMeta: { color: SUB, fontSize: 11, marginTop: 2 },
