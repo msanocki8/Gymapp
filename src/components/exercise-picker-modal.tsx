@@ -25,6 +25,7 @@ import { ExerciseInfoSheet } from '@/components/exercise-info-sheet';
 import { ObsidianCard } from '@/components/obsidian-card';
 import { workoutColors } from '@/components/workout-ui';
 import { Exercise, ExerciseCategory, exerciseCategories, exerciseLibrary } from '@/constants/exercise-library';
+import { exerciseThumbnails } from '@/constants/exercise-thumbnails';
 import { useCustomExercises } from '@/lib/custom-exercise-store';
 import { isCustomExerciseId, toLibraryExercise } from '@/lib/custom-exercises';
 import type { Database } from '@/lib/database.types';
@@ -417,10 +418,13 @@ function Chip({ label, dot, active, onPress }: { label: string; dot?: string; ac
 }
 
 function Thumb({ exercise, size, height }: { exercise: Exercise; size: number; height?: number }) {
-  const source = imageSource(exercise.image);
+  const thumbnail = exerciseThumbnails[exercise.id];
+  const source = thumbnail ?? imageSource(exercise.image);
+  const dimensions = { width: size, height: height ?? size };
+
   return (
-    <View style={[styles.thumb, { width: size, height: height ?? size }]}>
-      {source ? <Image source={source} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <DumbbellIcon />}
+    <View style={[styles.thumb, dimensions]}>
+      {source ? <Image source={source} style={dimensions} resizeMode={thumbnail ? 'contain' : 'cover'} /> : <DumbbellIcon />}
     </View>
   );
 }

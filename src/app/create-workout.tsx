@@ -27,7 +27,7 @@ import { ObsidianCard } from '@/components/obsidian-card';
 import { PlanSetKeypad, toDisplay } from '@/components/plan-set-keypad';
 import type { KeypadField, KeypadTarget } from '@/components/plan-set-keypad';
 import { WorkoutHeader, WorkoutScreen, workoutColors } from '@/components/workout-ui';
-import { Exercise, exerciseLibrary } from '@/constants/exercise-library';
+import { Exercise, exerciseLibrary, findPlanExerciseByName } from '@/constants/exercise-library';
 import { WorkoutExerciseConfig, WorkoutPlan, useGymApp } from '@/hooks/use-gym-app';
 import { trackingLabelsFor, useCustomExercises } from '@/lib/custom-exercise-store';
 import { getPlanMuscleBars } from '@/lib/plan-muscles';
@@ -448,7 +448,7 @@ function CreateWorkoutForm({ existingPlan }: { existingPlan?: WorkoutPlan }) {
                   activeFieldRef={activeFieldRef}
                   onDetails={() => {
                     const exercise = exerciseLibrary.find((item) => item.id === config.exerciseId)
-                      ?? exerciseLibrary.find((item) => item.name === config.name);
+                      ?? findPlanExerciseByName(config.name);
                     setSelectedDetail(exercise ?? {
                       id: config.exerciseId ?? `custom-detail-${index}`,
                       name: config.name,

@@ -25,7 +25,7 @@ import type { ExerciseProgressState } from '@/components/workout-progress-box';
 import type { SaveOverlayItem, SaveOverlayResult, SaveOverlayStatus } from '@/components/workout-save-overlay';
 import { MuscleVolumePanel } from '@/components/muscle-volume-panel';
 import { WorkoutHeader, WorkoutScreen, WorkoutButton, workoutColors, workoutStyles } from '@/components/workout-ui';
-import { exerciseLibrary, Exercise } from '@/constants/exercise-library';
+import { exerciseLibrary, Exercise, findPlanExerciseByName } from '@/constants/exercise-library';
 import { WorkoutExerciseConfig, WorkoutPlan, useGymApp } from '@/hooks/use-gym-app';
 import { activeWorkout } from '@/lib/active-workout-store';
 import { AnalysisPeriod, areAllSetsCompleted, calculateMuscleVolume, getLocalWeekKey, VolumeExercise } from '@/lib/muscle-volume';
@@ -920,7 +920,7 @@ export default function WorkoutSessionScreen() {
   function openExerciseDetails(exerciseIndex: number) {
     const config = exerciseConfigs[exerciseIndex];
     const exercise = exerciseLibrary.find((item) => item.id === config?.exerciseId)
-      ?? exerciseLibrary.find((item) => item.name === config?.name)
+      ?? findPlanExerciseByName(config?.name)
       ?? exerciseLibrary.find((item) => item.id === exerciseAliases[config?.name ?? ''])
       ?? customExercises.find((item) => item.id === config?.exerciseId || item.name === config?.name);
     setSelectedDetail(exercise ?? {

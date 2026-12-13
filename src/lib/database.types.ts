@@ -132,6 +132,7 @@ export type Database = {
       };
       exercise_catalog: {
         Row: {
+          animation_path: string | null;
           id: string;
           name: string;
           category: string;
@@ -145,6 +146,7 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
+          animation_path?: string | null;
           id: string;
           name: string;
           category: string;
@@ -158,6 +160,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          animation_path?: string | null;
           name?: string;
           category?: string;
           equipment?: string;

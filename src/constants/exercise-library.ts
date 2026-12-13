@@ -440,3 +440,13 @@ export const exerciseLibrary: Exercise[] = [
   },
   ...additionalExercises,
 ];
+
+export function findPlanExerciseByName(name: string | undefined): Exercise | undefined {
+  const exercise = exerciseLibrary.find((item) => item.name === name);
+  if (exercise || name?.trim().toLocaleLowerCase('pl-PL') !== 'rumuński martwy ciąg (rdl)') {
+    return exercise;
+  }
+
+  const rdl = exerciseLibrary.find((item) => item.id === 'romanian-deadlift');
+  return rdl ? { ...rdl, name } : undefined;
+}

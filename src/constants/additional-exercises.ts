@@ -9,6 +9,21 @@ const createExercise = (exercise: ExerciseDraft): Exercise => ({
 
 export const additionalExercises: Exercise[] = [
   createExercise({
+    id: 'iso-lateral-row',
+    name: 'Wiosłowanie na maszynie ISO-Lateral',
+    category: 'Plecy',
+    equipment: 'Maszyna ISO-Lateral',
+    image: require('../../assets/exercise-images/seated-cable-row.png'),
+    description: 'Wiosłowanie w siadzie na maszynie z niezależnymi ramionami.',
+    steps: [
+      'Ustaw siedzisko i oprzyj klatkę o podparcie.',
+      'Przyciągnij uchwyty w stronę tułowia, prowadząc łokcie do tyłu.',
+      'Powoli wyprostuj ramiona.',
+    ],
+    primaryMuscles: ['Najszersze grzbietu', 'Środek pleców'],
+    secondaryMuscles: ['Biceps', 'Tylny akton barków'],
+  }),
+  createExercise({
     id: 't-bar-row',
     name: 'Wiosłowanie na maszynie T-bar',
     category: 'Plecy',
