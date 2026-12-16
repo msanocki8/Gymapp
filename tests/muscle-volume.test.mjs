@@ -44,6 +44,35 @@ test('primary muscles receive 1.0 and secondary muscles 0.5 per completed set', 
 	assert.equal(resultFor(result, 'triceps').status, 'below');
 });
 
+test('new catalog exercises contribute volume to their primary muscle groups', () => {
+	const cases = [
+		['decline-bench-press-barbell', 'chest'],
+		['cable-chest-press', 'chest'],
+		['decline-db-fly', 'chest'],
+		['ring-push-up', 'chest'],
+		['db-svend-press', 'chest'],
+		['close-grip-lat-pulldown', 'lats'],
+		['reverse-grip-lat-pulldown', 'biceps'],
+		['rack-pull', 'lowerBack'],
+		['inverted-row', 'upperBack'],
+		['kneeling-cable-row', 'lats'],
+		['dumbbell-front-raise', 'frontDelts'],
+		['cable-upright-row', 'lateralDelts'],
+		['rear-delt-fly', 'rearDelts'],
+		['skull-crusher', 'triceps'],
+		['cable-tricep-kickback', 'triceps'],
+		['barbell-overhead-extension', 'triceps'],
+		['ez-bar-curl', 'biceps'],
+		['spider-curl', 'biceps'],
+		['barbell-preacher-curl', 'biceps'],
+		['dragon-flag', 'abs'],
+	];
+
+	for (const [exerciseId, muscleId] of cases) {
+		assert.equal(calculateForCount(exerciseId, exerciseId, muscleId, 1).performedSets, 1, exerciseId);
+	}
+});
+
 test('bench press gives chest 3, triceps 1.5 and front delts 1.5 for three sets', () => {
 	const result = calculateMuscleVolume({
 		exercises: [exercise('bench-press', 'Wyciskanie sztangi', Array(3).fill('completed'))],
