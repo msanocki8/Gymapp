@@ -4,11 +4,12 @@
  * Dane planu bez zmian: WorkoutPlan.exerciseConfigs[].sets[] = { weight, reps, previous } – każda seria osobno.
  */
 import { LinearGradient } from 'expo-linear-gradient';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef, Ref } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -168,6 +169,17 @@ function CreateWorkoutForm({ existingPlan }: { existingPlan?: WorkoutPlan }) {
   const minutes = estimatePlanMinutes(totalSets);
   const canSave = name.trim().length > 0 && exerciseConfigs.length > 0;
 
+  const closeExercisePicker = useCallback(() => setPickerVisible(false), []);
+
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'android' || !isPickerVisible) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeExercisePicker();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [closeExercisePicker, isPickerVisible]));
+
   const split = useMemo(() => {
     const configs = exerciseConfigs.map((config) => ({
       ...config,
@@ -319,7 +331,7 @@ function CreateWorkoutForm({ existingPlan }: { existingPlan?: WorkoutPlan }) {
             .map((item) => item.exerciseId ?? exerciseLibrary.find((exercise) => exercise.name === item.name)?.id)
             .filter((id): id is string => Boolean(id))}
           recentExerciseIds={recentExerciseIds}
-          onClose={() => setPickerVisible(false)}
+          onClose={closeExercisePicker}
           onSelect={addExercise}
         />
       </WorkoutScreen>
