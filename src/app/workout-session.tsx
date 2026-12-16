@@ -1,9 +1,9 @@
-import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SymbolView } from 'expo-symbols';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
@@ -561,19 +561,6 @@ export default function WorkoutSessionScreen() {
     return true;
   }
 
-  const disableWorkoutRemovalPrevention = usePreventRemove(Boolean((plan || isQuickStart) && !allowExit), ({ repeat }) => {
-    if (savingRef.current) return;
-    const leaveWorkout = async () => {
-      if (!await discardActiveWorkoutDraft()) return;
-      clearWorkoutTimerStorage(workoutStartKey, restDeadlineKey);
-      activeWorkout.end(activePlan.id);
-      allowExitRef.current = true;
-      setAllowExit(true);
-      repeat();
-    };
-    confirmWorkoutExit(leaveWorkout);
-  });
-
   useEffect(() => {
     const now = Date.now();
     const storedStart = readStoredTimestamp(workoutStartKey);
@@ -642,6 +629,39 @@ export default function WorkoutSessionScreen() {
   }, [restDeadlineKey, workoutStartKey]);
 
   const draft = draftsByPlan[activePlan.id] ?? EMPTY_SESSION_DRAFT;
+  const minimizeActiveWorkout = useCallback(() => {
+    if (savingRef.current || allowExitRef.current) return false;
+    activeWorkout.saveDraft(activePlan.id, draft);
+    activeWorkout.minimize();
+    allowExitRef.current = true;
+    setAllowExit(true);
+    return true;
+  }, [activePlan.id, draft]);
+
+  const preventWorkoutRemoval = Boolean((plan || isQuickStart) && !allowExit);
+  const disableWorkoutRemovalPrevention = usePreventRemove(preventWorkoutRemoval, ({ repeat }) => {
+    if (minimizeActiveWorkout()) repeat();
+  });
+
+  const minimizeWorkout = useCallback(() => {
+    if (!minimizeActiveWorkout()) return;
+    disableWorkoutRemovalPrevention();
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/training');
+    }
+  }, [disableWorkoutRemovalPrevention, minimizeActiveWorkout, router]);
+
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'android' || !preventWorkoutRemoval) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      minimizeWorkout();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [minimizeWorkout, preventWorkoutRemoval]));
+
   const { exerciseConfigs, setStatuses, notes } = draft;
   const sessionExerciseNames = exerciseConfigs.map((config) => config.name);
   const completedExercises = setStatuses.filter(areAllSetsCompleted).length;
@@ -1148,18 +1168,6 @@ export default function WorkoutSessionScreen() {
         router.replace('/workout-flow');
       }
     });
-  }
-
-  function minimizeWorkout() {
-    if (savingRef.current) return;
-    activeWorkout.saveDraft(activePlan.id, draft);
-    activeWorkout.minimize();
-    disableWorkoutRemovalPrevention();
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/training');
-    }
   }
 
   if (isExercisePickerVisible) {
