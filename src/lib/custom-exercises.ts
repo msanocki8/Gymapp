@@ -77,9 +77,14 @@ const CATEGORY_BY_GROUP: Record<string, ExerciseCategory> = {
   KLATKA: 'Klatka',
   PLECY: 'Plecy',
   BARKI: 'Barki',
-  RAMIONA: 'Ramiona',
   NOGI: 'Nogi',
   BRZUCH: 'Core',
+};
+
+const CATEGORY_BY_MUSCLE: Partial<Record<MuscleId, ExerciseCategory>> = {
+  biceps: 'Biceps',
+  triceps: 'Triceps',
+  forearms: 'Przedramię',
 };
 
 export const TRACKING_OPTIONS: { key: TrackingType; label: string; example: string; equipment: string }[] = [
@@ -170,12 +175,13 @@ export function fromRow(row: CustomExerciseRow): CustomExercise | null {
 
 /** Ćwiczenie w formacie biblioteki (lista, szczegóły, mapa w szczegółach ćwiczenia). */
 export function toLibraryExercise(custom: CustomExercise): Exercise {
-  const firstGroup = OPTION_BY_ID.get(custom.primaryMuscles[0])?.group ?? 'KLATKA';
+  const firstMuscle = custom.primaryMuscles[0];
+  const firstGroup = OPTION_BY_ID.get(firstMuscle)?.group ?? 'KLATKA';
   const tracking = TRACKING_OPTIONS.find((option) => option.key === custom.trackingType) ?? TRACKING_OPTIONS[0];
   return {
     id: custom.id,
     name: custom.name,
-    category: CATEGORY_BY_GROUP[firstGroup] ?? 'Klatka',
+    category: CATEGORY_BY_MUSCLE[firstMuscle] ?? CATEGORY_BY_GROUP[firstGroup] ?? 'Klatka',
     equipment: tracking.equipment,
     level: 'Własne',
     image: '',

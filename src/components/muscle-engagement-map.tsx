@@ -147,7 +147,8 @@ export function getBodyView(exercise: Exercise): BodyView {
   if (/triceps|najszers|szeroki grzbiet|latissimus|czworobocz|tylny akton bark/.test(primary)) return 'back';
   if (/klatka|piersi|pectoral|biceps|prosty brzucha|skosn/.test(primary)) return 'front';
   if (exercise.category === 'Plecy') return 'back';
-  if (exercise.category === 'Ramiona') return /triceps/.test(primary) ? 'back' : 'front';
+  if (exercise.category === 'Triceps') return 'back';
+  if (exercise.category === 'Biceps' || exercise.category === 'Przedramię') return 'front';
   if (exercise.category === 'Barki') return /tylny akton|czworobocz/.test(primary) ? 'back' : 'front';
   return 'front';
 }

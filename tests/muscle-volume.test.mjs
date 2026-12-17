@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 import {
 	areAllSetsCompleted,
@@ -242,18 +242,20 @@ test('each exercise in the library has an explicit muscle-volume mapping', () =>
 	}
 });
 
-test('the Supabase migration seeds every exercise in the library', () => {
+test('the Supabase migrations seed every exercise in the library', () => {
 	const sources = [
 		'../src/constants/exercise-library.ts',
 		'../src/constants/additional-exercises.ts',
 	].map((path) => readFileSync(new URL(path, import.meta.url), 'utf8'));
 	const libraryIds = sources.flatMap((source) => [...source.matchAll(/\bid: '([^']+)'/g)].map((match) => match[1]));
-	const migration = readFileSync(
-		new URL('../supabase/migrations/20261117190000_shared_exercise_catalog.sql', import.meta.url),
-		'utf8',
-	);
+	const migrationsDir = new URL('../supabase/migrations/', import.meta.url);
+	const seededIds = new Set(readdirSync(migrationsDir)
+		.filter((name) => name.endsWith('.sql'))
+		.map((name) => readFileSync(new URL(name, migrationsDir), 'utf8'))
+		.filter((sql) => /insert into public\.exercise_catalog\s*\(/i.test(sql))
+		.flatMap((sql) => Array.from(sql.matchAll(/\(\s*'([^']+)'\s*,/g), (match) => match[1])));
 	for (const exerciseId of libraryIds) {
-		assert.ok(migration.includes(`'${exerciseId}'`), `Supabase migration does not seed ${exerciseId}`);
+		assert.ok(seededIds.has(exerciseId), `Supabase migrations do not seed ${exerciseId}`);
 	}
 });
 

@@ -70,6 +70,17 @@ test('wiersz z bazy → ćwiczenie apki, mapa mięśni i biblioteka', () => {
   assert.equal(fromRow({ ...row, tracking_type: 'cos' }).trackingType, 'weight');
 });
 
+test('własne ćwiczenia ramion trafiają do osobnych kategorii biblioteki', () => {
+  const categoryFor = (muscleId) => toLibraryExercise({
+    ...fromRow({ ...row, primary_muscles: [muscleId] }),
+    name: `Ćwiczenie ${muscleId}`,
+  }).category;
+
+  assert.equal(categoryFor('biceps'), 'Biceps');
+  assert.equal(categoryFor('triceps'), 'Triceps');
+  assert.equal(categoryFor('forearms'), 'Przedramię');
+});
+
 test('podpisy kolumn serii wg typu', () => {
   assert.equal(trackingLabels('time').weight, null);
   assert.equal(trackingLabels('time').reps, 'SEK.');

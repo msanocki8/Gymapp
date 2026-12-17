@@ -56,7 +56,9 @@ const CATEGORY_COLORS: Record<ExerciseCategory, string> = {
   Plecy: '#4ADE80',
   Nogi: '#2F7D46',
   Barki: '#BEF264',
-  Ramiona: '#86EFAC',
+  Biceps: '#86EFAC',
+  Triceps: '#60A5FA',
+  Przedramię: '#C084FC',
   Core: '#65A30D',
 };
 
@@ -64,10 +66,11 @@ const equipmentFilters = ['Sztanga', 'Hantle', 'Wyciąg', 'Maszyna', 'Masa ciał
 type ExerciseCatalogRow = Database['public']['Tables']['exercise_catalog']['Row'];
 
 function mapCatalogExercise(row: ExerciseCatalogRow): Exercise {
-  const category = exerciseCategories.find((item) => item === row.category);
+  const bundledExercise = exerciseLibrary.find((exercise) => exercise.id === row.id);
+  const category = exerciseCategories.find((item) => item === row.category)
+    ?? (row.category === 'Ramiona' ? bundledExercise?.category : undefined);
   if (!category) throw new Error(`Nieznana partia mięśniowa w katalogu: ${row.category}.`);
 
-  const bundledExercise = exerciseLibrary.find((exercise) => exercise.id === row.id);
   const categoryImage = exerciseLibrary.find((exercise) => exercise.category === category)?.image;
   const image = row.image_ref.startsWith('http')
     ? row.image_ref

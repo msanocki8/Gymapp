@@ -106,19 +106,35 @@ function formatElapsed(seconds: number) {
   return `${minutes}:${remainingSeconds}`;
 }
 
+const workoutTimestamps = new Map<string, number>();
+
 function readStoredTimestamp(key: string | null) {
-  if (Platform.OS !== 'web' || !key || typeof window === 'undefined') return null;
-  const value = window.localStorage.getItem(key);
-  const timestamp = value === null ? NaN : Number(value);
-  return Number.isFinite(timestamp) && timestamp > 0 ? timestamp : null;
+  if (!key) return null;
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    try {
+      const timestamp = Number(window.localStorage.getItem(key));
+      return Number.isFinite(timestamp) && timestamp > 0 ? timestamp : null;
+    } catch (error) {
+      console.warn('Nie udało się odczytać czasu treningu z localStorage.', error);
+    }
+  }
+  return workoutTimestamps.get(key) ?? null;
 }
 
 function writeStoredTimestamp(key: string | null, timestamp: number | null) {
-  if (Platform.OS !== 'web' || !key || typeof window === 'undefined') return;
+  if (!key) return;
   if (timestamp === null) {
-    window.localStorage.removeItem(key);
+    workoutTimestamps.delete(key);
   } else {
-    window.localStorage.setItem(key, String(timestamp));
+    workoutTimestamps.set(key, timestamp);
+  }
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    try {
+      if (timestamp === null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, String(timestamp));
+    } catch (error) {
+      console.warn('Nie udało się zapisać czasu treningu w localStorage.', error);
+    }
   }
 }
 
@@ -311,7 +327,8 @@ export default function WorkoutSessionScreen() {
   const draftsByPlanRef = useRef(draftsByPlan);
   const completedDraftPlanIds = useRef(new Set<string>());
   const [isEditingExercises, setIsEditingExercises] = useState(false);
-  const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(isQuickStart);
+  const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(() =>
+    isQuickStart && !draftsByPlan[QUICK_START_PLAN.id]?.exerciseConfigs.length);
   const [customExercises, setCustomExercises] = useState<Exercise[]>([]);
   const [recentExerciseIds, setRecentExerciseIds] = useState<string[]>([]);
   const [expandedExerciseIndex, setExpandedExerciseIndex] = useState<number | null>(null);
@@ -562,6 +579,7 @@ export default function WorkoutSessionScreen() {
   }
 
   useEffect(() => {
+    if (!workoutStartKey) return;
     const now = Date.now();
     const storedStart = readStoredTimestamp(workoutStartKey);
     const backgroundState = activeWorkout.getState();
@@ -572,14 +590,12 @@ export default function WorkoutSessionScreen() {
       : null;
     startedAt.current = storedStart ?? backgroundStart ?? now;
     if (storedStart === null) writeStoredTimestamp(workoutStartKey, startedAt.current);
-    if (workoutStartKey) {
-      activeWorkout.open({
-        planId: plan?.id ?? null,
-        isQuickStart,
-        planName: activePlan.name,
-        startTime: startedAt.current,
-      });
-    }
+    activeWorkout.open({
+      planId: plan?.id ?? null,
+      isQuickStart,
+      planName: activePlan.name,
+      startTime: startedAt.current,
+    });
 
     const storedRestDeadline = readStoredTimestamp(restDeadlineKey);
     restDeadline.current = storedRestDeadline !== null && storedRestDeadline > now
@@ -626,7 +642,7 @@ export default function WorkoutSessionScreen() {
         window.removeEventListener('focus', updateTimers);
       }
     };
-  }, [restDeadlineKey, workoutStartKey]);
+  }, [activePlan.name, isQuickStart, plan?.id, restDeadlineKey, workoutStartKey]);
 
   const draft = draftsByPlan[activePlan.id] ?? EMPTY_SESSION_DRAFT;
   const minimizeActiveWorkout = useCallback(() => {

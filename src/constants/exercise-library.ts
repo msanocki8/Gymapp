@@ -1,6 +1,6 @@
 import { additionalExercises } from './additional-exercises';
 
-export type ExerciseCategory = 'Klatka' | 'Plecy' | 'Nogi' | 'Barki' | 'Ramiona' | 'Core';
+export type ExerciseCategory = 'Klatka' | 'Plecy' | 'Nogi' | 'Barki' | 'Biceps' | 'Triceps' | 'Przedramię' | 'Core';
 
 export type Exercise = {
   id: string;
@@ -15,7 +15,7 @@ export type Exercise = {
   secondaryMuscles?: string[];
 };
 
-export const exerciseCategories: ExerciseCategory[] = ['Klatka', 'Plecy', 'Nogi', 'Barki', 'Ramiona', 'Core'];
+export const exerciseCategories: ExerciseCategory[] = ['Klatka', 'Plecy', 'Nogi', 'Barki', 'Przedramię', 'Biceps', 'Triceps', 'Core'];
 
 export const exerciseLibrary: Exercise[] = [
   {
@@ -141,7 +141,7 @@ export const exerciseLibrary: Exercise[] = [
   {
     id: 'dumbbell-curl',
     name: 'Uginanie ramion z hantlami',
-    category: 'Ramiona',
+    category: 'Biceps',
     equipment: 'Hantle',
     level: 'Początkujący',
     image: 'https://images.unsplash.com/photo-1583454110551-21f2fa2afe61?auto=format&fit=crop&w=320&h=260&q=80',
@@ -153,7 +153,7 @@ export const exerciseLibrary: Exercise[] = [
   {
     id: 'barbell-curl',
     name: 'Uginanie przedramion ze sztangą',
-    category: 'Ramiona',
+    category: 'Biceps',
     equipment: 'Sztanga',
     level: 'Początkujący',
     image: 'https://images.unsplash.com/photo-1583454110551-21f2fa2afe61?auto=format&fit=crop&w=720&h=440&q=85',
@@ -165,7 +165,7 @@ export const exerciseLibrary: Exercise[] = [
   {
     id: 'triceps-pushdown',
     name: 'Prostowanie na wyciągu',
-    category: 'Ramiona',
+    category: 'Triceps',
     equipment: 'Wyciąg · lina',
     level: 'Początkujący',
     image: require('../../assets/exercise-images/triceps-pushdown.png'),
@@ -261,7 +261,7 @@ export const exerciseLibrary: Exercise[] = [
   {
     id: 'dips',
     name: 'Dipy na poręczach',
-    category: 'Ramiona',
+    category: 'Triceps',
     equipment: 'Masa ciała · poręcze',
     level: 'Średni',
     image: 'https://images.unsplash.com/photo-1534367610401-9f5ed68180aa?auto=format&fit=crop&w=720&h=440&q=85',
@@ -333,7 +333,7 @@ export const exerciseLibrary: Exercise[] = [
   {
     id: 'cable-overhead-triceps-extension',
     name: 'Prostowanie ramion nad głową na wyciągu',
-    category: 'Ramiona',
+    category: 'Triceps',
     equipment: 'Wyciąg dolny · lina',
     level: 'Początkujący',
     image: require('../../assets/exercise-images/cable-overhead-triceps-extension.png'),
@@ -381,7 +381,7 @@ export const exerciseLibrary: Exercise[] = [
   {
     id: 'incline-dumbbell-curl',
     name: 'Uginanie hantli na ławce skośnej',
-    category: 'Ramiona',
+    category: 'Biceps',
     equipment: 'Hantle · ławka skośna',
     level: 'Początkujący',
     image: require('../../assets/exercise-images/incline-dumbbell-curl.png'),
@@ -393,7 +393,7 @@ export const exerciseLibrary: Exercise[] = [
   {
     id: 'cable-hammer-curl',
     name: 'Uginanie młotkowe na wyciągu',
-    category: 'Ramiona',
+    category: 'Przedramię',
     equipment: 'Wyciąg dolny · lina',
     level: 'Początkujący',
     image: require('../../assets/exercise-images/cable-hammer-curl.png'),
@@ -429,7 +429,7 @@ export const exerciseLibrary: Exercise[] = [
   {
     id: 'preacher-curl',
     name: 'Uginanie ramion na modlitewniku',
-    category: 'Ramiona',
+    category: 'Biceps',
     equipment: 'Modlitewnik · sztanga łamana lub hantle',
     level: 'Początkujący',
     image: require('../../assets/exercise-images/preacher-curl.png'),
