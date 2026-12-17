@@ -18,6 +18,14 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
         {headNodes}
         <ScrollViewStyleReset />
+        <style>{`
+          /* A standalone iOS launch can start with a short layout viewport. */
+          @supports (-webkit-touch-callout: none) {
+            @media (display-mode: standalone), (display-mode: fullscreen) {
+              html, body { height: 100vh; }
+            }
+          }
+        `}</style>
       </head>
       <body {...bodyAttributes}>
         {children}
