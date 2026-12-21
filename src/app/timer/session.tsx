@@ -62,6 +62,8 @@ export default function IntervalTimerSessionScreen() {
     config && validStartTime
       ? getIntervalTimerSnapshot(config, startedAt, Date.now())
       : null);
+  const clock = useRef({ offset: 0, pausedAt: null as number | null, phaseStart: startedAt });
+  const [paused, setPaused] = useState(false);
   const snapshotRef = useRef<IntervalTimerSnapshot | null>(null);
   const warnedSecondRef = useRef<number | null>(null);
   const saveStartedRef = useRef(false);
@@ -127,59 +129,87 @@ export default function IntervalTimerSessionScreen() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!config || !validStartTime) return undefined;
-    let timerInterval: ReturnType<typeof setInterval> | null = null;
-    const updateTimer = () => {
-      const previous = snapshotRef.current;
-      const next = getIntervalTimerSnapshot(config, startedAt, Date.now());
-      const changed = !previous ||
-        previous.phase !== next.phase ||
-        previous.round !== next.round ||
-        previous.remainingSeconds !== next.remainingSeconds;
+  const updateTimer = useCallback(() => {
+    if (!config || !validStartTime) return;
+    const timer = clock.current;
+    const virtualNow = (timer.pausedAt ?? Date.now()) + timer.offset;
+    // Extra time extends the current phase even beyond its configured duration.
+    const phaseTime = Math.max(timer.phaseStart, virtualNow);
+    const previous = snapshotRef.current;
+    const next = getIntervalTimerSnapshot(config, startedAt, phaseTime);
+    if (next.phase !== 'complete') {
+      const cycle = config.roundSeconds + config.breakSeconds;
+      timer.phaseStart = startedAt + 1000 * ((next.round - 1) * cycle
+        + (next.phase === 'rest' ? config.roundSeconds : 0));
+      next.remainingSeconds += Math.ceil((phaseTime - virtualNow) / 1000);
+    }
+    const changed = !previous ||
+      previous.phase !== next.phase ||
+      previous.round !== next.round ||
+      previous.remainingSeconds !== next.remainingSeconds;
 
-      if (changed) {
-        snapshotRef.current = next;
-        setSnapshot(next);
+    if (changed) {
+      snapshotRef.current = next;
+      setSnapshot(next);
+    }
+
+    if (previous && (previous.phase !== next.phase || previous.round !== next.round)) {
+      warnedSecondRef.current = null;
+      if (
+        next.phase === 'rest' ||
+        next.phase === 'complete' ||
+        (next.phase === 'round' && next.round > previous.round)
+      ) {
+        playBeep();
       }
+    }
 
-      if (previous && (previous.phase !== next.phase || previous.round !== next.round)) {
-        warnedSecondRef.current = null;
-        if (
-          next.phase === 'rest' ||
-          next.phase === 'complete' ||
-          (next.phase === 'round' && next.round > previous.round)
-        ) {
-          playBeep();
-        }
-      }
-
-      if (next.phase === 'complete') {
-        if (!previous || previous.phase !== 'complete') void saveCompletedSession();
-        if (timerInterval !== null) clearInterval(timerInterval);
-      }
-    };
-
-    timerInterval = setInterval(updateTimer, 100);
-    return () => {
-      if (timerInterval !== null) clearInterval(timerInterval);
-    };
+    if (next.phase === 'complete') {
+      if (!previous || previous.phase !== 'complete') void saveCompletedSession();
+    }
   }, [config, playBeep, saveCompletedSession, startedAt, validStartTime]);
 
+  const complete = snapshot?.phase === 'complete';
   useEffect(() => {
-    if (snapshot?.phase !== 'round' || snapshot.remainingSeconds > 10 || snapshot.remainingSeconds < 1) {
+    if (!config || !validStartTime || paused) return;
+    updateTimer();
+    if (complete) return;
+    const timerInterval = setInterval(updateTimer, 100);
+    return () => clearInterval(timerInterval);
+  }, [complete, config, paused, updateTimer, validStartTime]);
+
+  const togglePause = () => {
+    const timer = clock.current;
+    const now = Date.now();
+    if (timer.pausedAt === null) {
+      timer.pausedAt = now;
+    } else {
+      timer.offset -= now - timer.pausedAt;
+      timer.pausedAt = null;
+    }
+    setPaused(timer.pausedAt !== null);
+    updateTimer();
+  };
+
+  const adjustTime = (seconds: number) => {
+    clock.current.offset -= seconds * 1000;
+    updateTimer();
+  };
+
+  useEffect(() => {
+    if (paused || snapshot?.phase !== 'round' || snapshot.remainingSeconds > 10 || snapshot.remainingSeconds < 1) {
       warnedSecondRef.current = null;
       return;
     }
     if (warnedSecondRef.current === snapshot.remainingSeconds) return;
     warnedSecondRef.current = snapshot.remainingSeconds;
     playBeep();
-  }, [playBeep, snapshot?.phase, snapshot?.remainingSeconds]);
+  }, [paused, playBeep, snapshot?.phase, snapshot?.remainingSeconds]);
 
   if (!config || !validStartTime || !snapshot) return <Redirect href="/timer/setup" />;
 
   const isWarning = snapshot.phase === 'round' && snapshot.remainingSeconds <= 10;
-  const clockSize = Math.min(250, Math.max(100, Math.floor(Math.min(width * 0.42, height * 0.62))));
+  const clockSize = Math.min(250, Math.max(100, Math.floor(Math.min(width * 0.42, (height - 115) * 0.72))));
   const phaseLabel = snapshot.phase === 'complete'
     ? 'KONIEC TRENINGU'
     : snapshot.phase === 'rest'
@@ -254,13 +284,17 @@ export default function IntervalTimerSessionScreen() {
             </Pressable>
           </View>
         ) : (
-          <Text style={styles.footerHint}>
-            {snapshot.phase === 'rest'
-              ? 'ZŁAP ODDECH'
-              : isWarning
-                ? 'OSTATNIE SEKUNDY'
-                : 'TRZYMAJ TEMPO'}
-          </Text>
+          <View style={styles.controls}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Odejmij 15 sekund" onPress={() => adjustTime(-15)} style={styles.timerButton}>
+              <Text style={styles.timerButtonText}>‹  −15 s</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={togglePause} style={[styles.timerButton, styles.pauseButton]}>
+              <Text style={styles.timerButtonText}>{paused ? 'Wznów' : 'Pauza'}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Dodaj 15 sekund" onPress={() => adjustTime(15)} style={styles.timerButton}>
+              <Text style={styles.timerButtonText}>+15 s  ›</Text>
+            </Pressable>
+          </View>
         )}
         {orientationMessage ? <Text style={styles.infoMessage}>{orientationMessage}</Text> : null}
         {audioError ? <Text style={styles.infoMessage}>{audioError}</Text> : null}
@@ -345,12 +379,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 42,
   },
-  footerHint: {
-    color: 'rgba(240,245,237,0.62)',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 2,
+  controls: { flexDirection: 'row', gap: 8 },
+  timerButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    minWidth: 76,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: '#202820',
   },
+  pauseButton: { backgroundColor: '#314b1f' },
+  timerButtonText: { color: '#F3F6F0', fontSize: 13, fontWeight: '800' },
   completionActions: {
     alignItems: 'center',
     flexDirection: 'row',
