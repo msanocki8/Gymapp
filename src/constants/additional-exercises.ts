@@ -12,6 +12,22 @@ const repDbStartImage = (exerciseId: string) =>
 
 export const additionalExercises: Exercise[] = [
   createExercise({
+    id: 'barbell-overhead-press',
+    name: 'Wyciskanie żołnierskie (OHP)',
+    category: 'Barki',
+    equipment: 'Sztanga · stojaki',
+    level: 'Średni',
+    image: '',
+    description: 'Wyciskanie sztangi stojąc nad głowę bez wybicia z nóg. Wzmacnia barki i tricepsy oraz wymaga stabilnego tułowia.',
+    steps: [
+      'Stań stabilnie i ustaw sztangę na wysokości obojczyków. Chwyć gryf nachwytem nieco szerzej niż barki.',
+      'Napnij brzuch i pośladki. Wyciśnij sztangę pionowo, pozostawiając nogi nieruchomo. Cofnij lekko głowę, żeby zrobić miejsce na gryf.',
+      'Gdy gryf minie czoło, ustaw głowę pod sztangą. Zakończ z gryfem nad środkiem stóp, a następnie opuść go pod kontrolą do obojczyków.',
+    ],
+    primaryMuscles: ['Przedni akton barków', 'Boczny akton barków'],
+    secondaryMuscles: ['Triceps', 'Mięśnie brzucha'],
+  }),
+  createExercise({
     id: 'wrist-curl',
     name: 'Uginanie nadgarstków podchwytem',
     category: 'Przedramię',

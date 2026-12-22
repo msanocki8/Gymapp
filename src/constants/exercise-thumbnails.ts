@@ -1,6 +1,7 @@
 type ThumbnailSource = number | { uri: string; width: number; height: number };
 
 export const exerciseThumbnails: Readonly<Partial<Record<string, ThumbnailSource>>> = {
+  'barbell-overhead-press': require('../../assets/exercise-thumbnails/barbell-overhead-press.jpg'),
   'cable-woodchop': require('../../assets/exercise-thumbnails/cable-woodchop.jpg'),
   'crunch': require('../../assets/exercise-thumbnails/crunch.jpg'),
   'dead-bug': require('../../assets/exercise-thumbnails/dead-bug.jpg'),
