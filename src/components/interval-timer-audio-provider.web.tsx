@@ -1,4 +1,3 @@
-import { Asset } from 'expo-asset';
 import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
 
 import { IntervalTimerAudioContext } from './interval-timer-audio-context';
@@ -23,7 +22,7 @@ function usesMediaPlayback() {
 export function IntervalTimerAudioProvider({ children }: PropsWithChildren) {
   const audio = useRef<AudioContext | null>(null);
   const media = useRef<HTMLAudioElement | null>(null);
-  const mediaTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const streamOutput = useRef<MediaStreamAudioDestinationNode | null>(null);
   const previousSession = useRef<{ session: PlaybackSession; type: PlaybackSession['type'] } | null>(null);
   const tone = useRef<OscillatorNode | null>(null);
   const request = useRef(0);
@@ -33,16 +32,18 @@ export function IntervalTimerAudioProvider({ children }: PropsWithChildren) {
     request.current += 1;
     tone.current?.stop();
     tone.current = null;
-    if (mediaTimeout.current !== null) {
-      clearTimeout(mediaTimeout.current);
-      mediaTimeout.current = null;
-    }
-    media.current?.pause();
   }, []);
 
   useEffect(() => () => {
     stopSound();
+    if (media.current) {
+      media.current.pause();
+      media.current.srcObject = null;
+      media.current = null;
+    }
+    streamOutput.current = null;
     const session = previousSession.current;
+    previousSession.current = null;
     if (session) session.session.type = session.type;
     const context = audio.current;
     audio.current = null;
@@ -65,22 +66,21 @@ export function IntervalTimerAudioProvider({ children }: PropsWithChildren) {
         }
       }
 
-      // Keep the same media element unlocked by the Start or Test sound tap.
-      if (usesMediaPlayback()) {
-        const player = media.current ??= new Audio(Asset.fromModule(require('../../assets/audio/timer-tone.wav')).uri);
-        player.muted = false;
-        player.volume = 1;
-        player.currentTime = 0;
-        await player.play();
-        if (request.current !== id) return;
-        if (duration < 3) mediaTimeout.current = setTimeout(stopSound, duration * 1000);
-        setAudioError(null);
-        return;
-      }
-
-      // The setup screen calls playBeep directly from the Start tap.
       const context = audio.current ??= new AudioContext();
-      if (context.state !== 'running') await context.resume();
+      const resume = context.state === 'running' ? undefined : context.resume();
+      let output: AudioNode = context.destination;
+
+      if (usesMediaPlayback()) {
+        // Keep one live media stream through all cues. A beep never seeks or restarts a file.
+        const stream = streamOutput.current ??= context.createMediaStreamDestination();
+        const player = media.current ??= new Audio();
+        if (player.srcObject !== stream.stream) player.srcObject = stream.stream;
+        output = stream;
+        const playback = player.paused ? player.play() : undefined;
+        await Promise.all([resume, playback]);
+      } else {
+        await resume;
+      }
       if (request.current !== id) return;
 
       const oscillator = context.createOscillator();
@@ -93,7 +93,7 @@ export function IntervalTimerAudioProvider({ children }: PropsWithChildren) {
       gain.gain.setValueAtTime(0.75, end - 0.03);
       gain.gain.linearRampToValueAtTime(0, end);
       oscillator.connect(gain);
-      gain.connect(context.destination);
+      gain.connect(output);
       oscillator.onended = () => {
         if (tone.current === oscillator) tone.current = null;
         oscillator.disconnect();
