@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useMemo, useState } from 'react';
 import {
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -198,7 +199,12 @@ export default function IntervalTimerSetupScreen() {
                 {validationMessage}
               </Text>
             ) : null}
-            {audioError ? <Text style={styles.audioMessage}>{audioError}</Text> : null}
+            {audioError ? <Text accessibilityRole="alert" style={styles.audioMessage}>{audioError}</Text> : null}
+            {Platform.OS === 'web' && (
+              <Pressable accessibilityRole="button" onPress={playBeep} style={styles.soundTest}>
+                <Text style={styles.soundTestLabel}>Sprawdź dźwięk</Text>
+              </Pressable>
+            )}
           </View>
 
           <Pressable
@@ -420,6 +426,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 17,
   },
+  soundTest: {
+    alignSelf: 'flex-start',
+    justifyContent: 'center',
+    minHeight: 44,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: '#1C2A19',
+  },
+  soundTestLabel: { color: '#B6F34D', fontSize: 13, fontWeight: '800' },
   startButton: {
     borderRadius: 18,
     overflow: 'hidden',

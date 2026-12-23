@@ -11,7 +11,11 @@ function getPlaybackSession() {
   return (navigator as Navigator & { audioSession?: PlaybackSession }).audioSession;
 }
 
-function isAppleMobile() {
+function usesMediaPlayback() {
+  const appleStandalone = (navigator as Navigator & { standalone?: boolean }).standalone;
+  if (appleStandalone || window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) {
+    return true;
+  }
   return /iPhone|iPad|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
@@ -53,13 +57,19 @@ export function IntervalTimerAudioProvider({ children }: PropsWithChildren) {
       const session = getPlaybackSession();
       if (session && !previousSession.current) {
         const previousType = session.type;
-        session.type = 'playback';
-        previousSession.current = { session, type: previousType };
+        try {
+          session.type = 'playback';
+          previousSession.current = { session, type: previousType };
+        } catch {
+          // Some embedded browsers expose the API without permitting category changes.
+        }
       }
 
-      // Older iOS versions use the media playback category through an audio element.
-      if (isAppleMobile() && !session) {
+      // Keep the same media element unlocked by the Start or Test sound tap.
+      if (usesMediaPlayback()) {
         const player = media.current ??= new Audio(Asset.fromModule(require('../../assets/audio/timer-tone.wav')).uri);
+        player.muted = false;
+        player.volume = 1;
         player.currentTime = 0;
         await player.play();
         if (request.current !== id) return;

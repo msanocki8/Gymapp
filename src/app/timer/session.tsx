@@ -289,7 +289,16 @@ export default function IntervalTimerSessionScreen() {
         {Platform.OS === 'web' && height > width ? (
           <Text style={styles.infoMessage}>Obróć urządzenie poziomo, aby wygodniej korzystać z timera.</Text>
         ) : null}
-        {audioError ? <Text style={styles.infoMessage}>{audioError}</Text> : null}
+        {audioError ? (
+          <View style={styles.audioRecovery}>
+            <Text accessibilityRole="alert" style={styles.infoMessage}>{audioError}</Text>
+            {Platform.OS === 'web' && (
+              <Pressable accessibilityRole="button" onPress={playBeep} style={styles.audioRetry}>
+                <Text style={styles.timerButtonText}>Sprawdź dźwięk</Text>
+              </Pressable>
+            )}
+          </View>
+        ) : null}
       </View>
     </SafeAreaView>
   );
@@ -442,6 +451,8 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 1,
   },
+  audioRecovery: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  audioRetry: { minHeight: 36, paddingHorizontal: 10, borderRadius: 10, justifyContent: 'center', backgroundColor: '#202820' },
   infoMessage: {
     color: '#D5B66A',
     fontSize: 10,
