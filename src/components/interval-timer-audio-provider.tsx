@@ -1,16 +1,10 @@
 import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
-import { Platform } from 'react-native';
 
-type IntervalTimerAudioContextValue = {
-  audioError: string | null;
-  playBeep: () => void;
-  playFinish: () => void;
-  stopSound: () => void;
-};
 
-const IntervalTimerAudioContext = createContext<IntervalTimerAudioContextValue | null>(null);
+import { IntervalTimerAudioContext } from './interval-timer-audio-context';
+export { useIntervalTimerAudio } from './interval-timer-audio-context';
 
 export function IntervalTimerAudioProvider({ children }: PropsWithChildren) {
   const player = useAudioPlayer(require('../../assets/audio/timer-tone.wav'));
@@ -60,14 +54,7 @@ export function IntervalTimerAudioProvider({ children }: PropsWithChildren) {
         player.play();
         if (short) stopTimeout.current = setTimeout(stopSound, 220);
       };
-      const seek = player.seekTo(0);
-      if (Platform.OS === 'web') {
-        // Web seeks synchronously. Start in the same gesture to unlock playback.
-        void seek.catch(reportAudioError);
-        start();
-      } else {
-        void seek.then(start).catch(reportAudioError);
-      }
+      void player.seekTo(0).then(start).catch(reportAudioError);
     } catch (error) {
       reportAudioError(error);
     }
@@ -86,12 +73,4 @@ export function IntervalTimerAudioProvider({ children }: PropsWithChildren) {
       {children}
     </IntervalTimerAudioContext.Provider>
   );
-}
-
-export function useIntervalTimerAudio() {
-  const context = useContext(IntervalTimerAudioContext);
-  if (!context) {
-    throw new Error('useIntervalTimerAudio must be used inside IntervalTimerAudioProvider');
-  }
-  return context;
 }
