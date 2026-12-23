@@ -16,6 +16,7 @@ import { useIntervalTimerAudio } from '@/components/interval-timer-audio-provide
 import { useTimerKeepAwake } from '@/hooks/use-timer-keep-awake';
 import { useGymApp } from '@/hooks/use-gym-app';
 import {
+  adjustIntervalTimerOffset,
   formatIntervalTimerClock,
   getIntervalTimerSnapshot,
   parseIntervalTimerConfig,
@@ -74,6 +75,7 @@ export default function IntervalTimerSessionScreen() {
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const { width, height } = useWindowDimensions();
+  const [clockHeight, setClockHeight] = useState(0);
 
   const saveCompletedSession = useCallback(async () => {
     if (!config || saveStartedRef.current) return;
@@ -171,7 +173,12 @@ export default function IntervalTimerSessionScreen() {
   };
 
   const adjustTime = (seconds: number) => {
-    clock.current.offset -= seconds * 1000;
+    const current = snapshotRef.current;
+    if (!config || !current || current.phase === 'complete') return;
+    const timer = clock.current;
+    const virtualNow = (timer.pausedAt ?? Date.now()) + timer.offset;
+    const duration = current.phase === 'round' ? config.roundSeconds : config.breakSeconds;
+    timer.offset = adjustIntervalTimerOffset(timer.offset, virtualNow, timer.phaseStart + duration * 1000, seconds);
     updateTimer();
   };
 
@@ -185,7 +192,7 @@ export default function IntervalTimerSessionScreen() {
   if (!config || !validStartTime || !snapshot) return <Redirect href="/timer/setup" />;
 
   const isWarning = isRoundWarning(snapshot);
-  const clockSize = Math.min(250, Math.max(100, Math.floor(Math.min(width * 0.42, (height - 115) * 0.72))));
+  const clockSize = Math.max(18, Math.min(250, Math.floor(width * 0.39), Math.floor((clockHeight - 42) * 0.78)));
   const phaseLabel = snapshot.phase === 'complete'
     ? 'KONIEC TRENINGU'
     : snapshot.phase === 'rest'
@@ -196,7 +203,8 @@ export default function IntervalTimerSessionScreen() {
     <SafeAreaView
       edges={['top', 'right', 'bottom', 'left']}
       style={[styles.screen, isWarning && styles.warningScreen]}>
-      {!isWarning && <AmbientBackground />}
+      <AmbientBackground />
+      {isWarning && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.warningScreen]} />}
       <Stack.Screen
         options={{
           orientation: 'landscape',
@@ -216,12 +224,12 @@ export default function IntervalTimerSessionScreen() {
         </View>
       </View>
 
-      <View style={styles.clockArea}>
+      <View style={styles.clockArea} onLayout={(event) => setClockHeight(event.nativeEvent.layout.height)}>
         <Text style={[styles.phaseLabel, isWarning && styles.warningText]}>{phaseLabel}</Text>
         {snapshot.phase === 'complete' ? (
           <Text style={styles.completeMessage}>Świetna robota!</Text>
         ) : (
-          <Text style={[styles.clock, { fontSize: clockSize }, isWarning && styles.warningText]}>
+          <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1} style={[styles.clock, { fontSize: clockSize, lineHeight: clockSize + 4 }, isWarning && styles.warningText]}>
             {formatIntervalTimerClock(snapshot.remainingSeconds)}
           </Text>
         )}
@@ -332,6 +340,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     minHeight: 0,
+    overflow: 'hidden',
   },
   phaseLabel: {
     color: '#A3E635',
@@ -369,6 +378,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   footer: {
+    flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 42,

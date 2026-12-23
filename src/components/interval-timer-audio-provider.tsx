@@ -1,6 +1,7 @@
 import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
+import { Platform } from 'react-native';
 
 type IntervalTimerAudioContextValue = {
   audioError: string | null;
@@ -13,6 +14,7 @@ const IntervalTimerAudioContext = createContext<IntervalTimerAudioContextValue |
 
 export function IntervalTimerAudioProvider({ children }: PropsWithChildren) {
   const player = useAudioPlayer(require('../../assets/audio/timer-tone.wav'));
+  const signalId = useRef(0);
   const stopTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
 
@@ -33,6 +35,7 @@ export function IntervalTimerAudioProvider({ children }: PropsWithChildren) {
   }, [reportAudioError]);
 
   const stopSound = useCallback(() => {
+    signalId.current += 1;
     if (stopTimeout.current !== null) {
       clearTimeout(stopTimeout.current);
       stopTimeout.current = null;
@@ -51,10 +54,20 @@ export function IntervalTimerAudioProvider({ children }: PropsWithChildren) {
   const playTone = useCallback((short: boolean) => {
     try {
       stopSound();
-      void player.seekTo(0).catch(reportAudioError);
-      player.play();
-      // Both signals use the same player unlocked by the initial Start tap.
-      if (short) stopTimeout.current = setTimeout(stopSound, 220);
+      const id = signalId.current;
+      const start = () => {
+        if (id !== signalId.current) return;
+        player.play();
+        if (short) stopTimeout.current = setTimeout(stopSound, 220);
+      };
+      const seek = player.seekTo(0);
+      if (Platform.OS === 'web') {
+        // Web seeks synchronously. Start in the same gesture to unlock playback.
+        void seek.catch(reportAudioError);
+        start();
+      } else {
+        void seek.then(start).catch(reportAudioError);
+      }
     } catch (error) {
       reportAudioError(error);
     }

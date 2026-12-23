@@ -121,6 +121,12 @@ export function getIntervalTimerSnapshot(
   };
 }
 
+/** A manual skip can end this phase, but cannot consume time from the next one. */
+export function adjustIntervalTimerOffset(offset: number, virtualNow: number, phaseEndsAt: number, seconds: number) {
+  return offset - seconds * 1000 - Math.max(0, virtualNow - seconds * 1000 - phaseEndsAt);
+}
+
+
 export function formatIntervalTimerClock(seconds: number): string {
   const wholeSeconds = Math.max(0, Math.floor(seconds));
   const minutes = Math.floor(wholeSeconds / 60);

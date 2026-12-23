@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  adjustIntervalTimerOffset,
   formatIntervalTimerClock,
   getIntervalTimerSnapshot,
   parseIntervalTimerConfig,
@@ -79,4 +80,24 @@ test('timer catches up after sleep and handles zero-length breaks', () => {
 test('timer clock formatting stays non-negative and zero-padded', () => {
   assert.equal(formatIntervalTimerClock(65), '01:05');
   assert.equal(formatIntervalTimerClock(-5), '00:00');
+});
+
+test('a 15-second adjustment can enter and re-enter the warning window at nine seconds', () => {
+  const config = { discipline: 'Boks', rounds: 2, roundSeconds: 180, breakSeconds: 30 };
+  const now = 156_100;
+  let offset = adjustIntervalTimerOffset(0, now, 180_000, -15);
+  assert.equal(getIntervalTimerSnapshot(config, 0, now + offset).remainingSeconds, 9);
+  offset = adjustIntervalTimerOffset(offset, now + offset, 180_000, 15);
+  assert.equal(getIntervalTimerSnapshot(config, 0, now + offset).remainingSeconds, 24);
+  offset = adjustIntervalTimerOffset(offset, now + offset, 180_000, -15);
+  assert.equal(getIntervalTimerSnapshot(config, 0, now + offset).remainingSeconds, 9);
+});
+
+test('skipping the final nine seconds leaves the next break intact', () => {
+  const config = { discipline: 'Boks', rounds: 2, roundSeconds: 180, breakSeconds: 30 };
+  const now = 171_100;
+  const offset = adjustIntervalTimerOffset(0, now, 180_000, -15);
+  assert.deepEqual(getIntervalTimerSnapshot(config, 0, now + offset), {
+    phase: 'rest', round: 1, remainingSeconds: 30,
+  });
 });
