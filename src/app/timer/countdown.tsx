@@ -1,17 +1,18 @@
+import { AmbientBackground } from '@/components/ambient-background';
 import { StatusBar } from 'expo-status-bar';
-import { useKeepAwake } from 'expo-keep-awake';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useIntervalTimerAudio } from '@/components/interval-timer-audio-provider';
+import { useTimerKeepAwake } from '@/hooks/use-timer-keep-awake';
 import {
   getIntervalTimerRouteParams,
   parseIntervalTimerConfig,
 } from '@/lib/interval-timer';
 
 export default function IntervalTimerCountdownScreen() {
-  useKeepAwake();
+  useTimerKeepAwake();
   const router = useRouter();
   const params = useLocalSearchParams<{
     discipline?: string | string[];
@@ -90,6 +91,7 @@ export default function IntervalTimerCountdownScreen() {
 
   return (
     <View style={styles.screen}>
+      <AmbientBackground />
       <Stack.Screen options={{ orientation: 'portrait' }} />
       <StatusBar hidden />
       <Text style={styles.eyebrow}>PRZYGOTUJ SIĘ</Text>

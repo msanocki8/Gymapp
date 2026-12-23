@@ -10,7 +10,12 @@ import type { DietEntry } from '@/services/diet-repository';
 
 type CrossPlatformShadow = ViewStyle & { boxShadow?: string };
 
-export const MEAL_EMOJI: Record<MealKey, string> = { breakfast: '🍳', lunch: '🍲', dinner: '🥗', snack: '🍎' };
+const mealPaths: Record<MealKey, string> = {
+  breakfast: 'M2 17H22M5 21H19M6 17A6 6 0 0 1 18 17M12 3V6M3 8L5 10M21 8L19 10M1 13H3M21 13H23',
+  lunch: 'M2 18H22M4 21H20M3 18A9 9 0 0 1 21 18M12 9V6M10 6H14M7 15Q8 12 11 12',
+  dinner: 'M20 14A9 9 0 1 1 10 3A8 8 0 0 0 20 14ZM17 3V9M14 6H20M22 10V11',
+  snack: 'M12 8C1 1 1 20 8 21Q12 19 16 21C23 20 23 1 12 8M12 6Q12 2 17 2Q17 6 12 6',
+};
 
 const addGlow: CrossPlatformShadow = Platform.select<CrossPlatformShadow>({
   web: { boxShadow: '0 0 12px rgba(163, 230, 53, 0.35)' },
@@ -40,36 +45,34 @@ export function MealSection({
     <ObsidianCard contentStyle={styles.content}>
       <View style={styles.head}>
         <View style={styles.icon}>
-          <Text style={styles.emoji}>{MEAL_EMOJI[meal]}</Text>
+          <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" accessible={false}>
+            <Path d={mealPaths[meal]} stroke="#B2EE37" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />
+          </Svg>
         </View>
         <View style={styles.titles}>
           <Text style={styles.title}>{label}</Text>
-          <Text style={styles.subtitle}>
-            {formatKcal(total.kcal)} kcal{entries.length ? ` · B ${Math.round(total.protein)} · W ${Math.round(total.carbs)} · T ${Math.round(total.fat)}` : ''}
-          </Text>
+          {entries.length > 0 && (
+            <Text style={styles.subtitle}>B {Math.round(total.protein)} · W {Math.round(total.carbs)} · T {Math.round(total.fat)}</Text>
+          )}
         </View>
+        {entries.length > 0 && <Text style={styles.total}>{formatKcal(total.kcal)} <Text style={styles.subtitle}>kcal</Text></Text>}
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Dodaj coś do: ${label}`}
             hitSlop={6}
             onPress={onAdd}
-            style={({ pressed }) => [addGlow, styles.addWrap, pressed && styles.pressed]}>
-            <LinearGradient colors={['#22C55E', '#A3E635']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.add}>
+            style={({ pressed }) => [entries.length === 0 && addGlow, styles.addWrap, pressed && styles.pressed]}>
+            <LinearGradient colors={entries.length ? ['#1D2D1A', '#152414'] : ['#22C55E', '#A3E635']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.add}>
               <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
-                <Path d="M12 5v14M5 12h14" stroke="#06210D" strokeWidth={3} strokeLinecap="round" />
+                <Path d="M12 5v14M5 12h14" stroke={entries.length ? "#B2EE37" : "#06210D"} strokeWidth={3} strokeLinecap="round" />
               </Svg>
             </LinearGradient>
           </Pressable>
         </View>
       </View>
 
-      {entries.length === 0 ? (
-        <View style={styles.empty}>
-          <Text style={styles.emptyText}>Brak produktów. Dodaj je przyciskiem +.</Text>
-        </View>
-      ) : (
-        entries.map((entry) => (
+      {entries.map((entry) => (
           <View key={entry.id} style={styles.item}>
             <View style={styles.itemText}>
               <Text style={styles.itemName} numberOfLines={1}>{entry.name}</Text>
@@ -87,7 +90,7 @@ export function MealSection({
               <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
                 <Path
                   d="M4 7h16M10 11v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3"
-                  stroke="#FCA5A5"
+                  stroke="#A4B5A7"
                   strokeWidth={1.8}
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -95,8 +98,7 @@ export function MealSection({
               </Svg>
             </Pressable>
           </View>
-        ))
-      )}
+        ))}
     </ObsidianCard>
   );
 }
@@ -106,7 +108,7 @@ const styles = StyleSheet.create({
   head: { alignItems: 'center', columnGap: 12, flexDirection: 'row' },
   icon: {
     alignItems: 'center',
-    backgroundColor: '#0A0D0B',
+    backgroundColor: '#172316',
     borderColor: 'rgba(163,230,53,0.28)',
     borderRadius: 14,
     borderWidth: 1,
@@ -114,19 +116,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 42,
   },
-  emoji: { fontSize: 20 },
+  total: { color: '#F5F7F2', fontSize: 14, fontWeight: '900', textAlign: 'right' },
   titles: { flex: 1, minWidth: 0 },
   title: { color: '#F5F7F2', fontSize: 15, fontWeight: '900' },
   subtitle: { color: '#7F8983', fontSize: 12 },
   actions: { alignItems: 'center', columnGap: 6, flexDirection: 'row' },
-  addWrap: { borderRadius: 18 },
-  add: { alignItems: 'center', borderRadius: 18, height: 36, justifyContent: 'center', width: 36 },
-  empty: {
-    marginTop: 10,
-    paddingHorizontal: 2,
-    paddingVertical: 6,
-  },
-  emptyText: { color: '#68736B', fontSize: 11.5, textAlign: 'center' },
+  addWrap: { borderRadius: 12 },
+  add: { alignItems: 'center', borderRadius: 12, height: 36, justifyContent: 'center', width: 36 },
   item: {
     alignItems: 'center',
     borderTopColor: 'rgba(255,255,255,0.06)',
@@ -143,8 +139,8 @@ const styles = StyleSheet.create({
   itemKcal: { color: '#A3E635', fontSize: 12.5, fontWeight: '800' },
   removeButton: {
     alignItems: 'center',
-    backgroundColor: 'rgba(248,113,113,0.08)',
-    borderColor: 'rgba(248,113,113,0.2)',
+    backgroundColor: 'rgba(163,230,53,0.06)',
+    borderColor: 'rgba(163,230,53,0.16)',
     borderRadius: 16,
     borderWidth: 1,
     height: 32,

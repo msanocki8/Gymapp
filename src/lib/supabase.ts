@@ -11,7 +11,7 @@ const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
 export const supabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
-const sessionStorage = {
+export const deviceStorage = {
   getItem: async (key: string) => {
     if (Platform.OS === 'web') {
       return typeof localStorage === 'undefined' ? null : localStorage.getItem(key);
@@ -42,7 +42,7 @@ export const supabase = supabaseConfigured
         autoRefreshToken: true,
         detectSessionInUrl: false,
         persistSession: true,
-        storage: sessionStorage,
+        storage: deviceStorage,
       },
     })
   : null;

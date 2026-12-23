@@ -27,6 +27,17 @@ const ISLAND_TOP = 5;
 const ISLAND_WIDTH = 160;
 const ISLAND_HEIGHT = 97;
 const COMPACT_HEIGHT = 54;
+
+function islandUsesNotch(safeAreaTop: number) {
+  return Platform.OS === 'web' && safeAreaTop >= 40;
+}
+
+export function workoutIslandTopInset(safeAreaTop: number) {
+  const bottom = islandUsesNotch(safeAreaTop)
+    ? ISLAND_TOP + ISLAND_HEIGHT
+    : safeAreaTop + 8 + COMPACT_HEIGHT;
+  return Math.max(safeAreaTop, bottom) + 10;
+}
 const RING = 42;
 const RING_STROKE = 4;
 const RING_RADIUS = (RING - RING_STROKE) / 2;
@@ -93,7 +104,7 @@ export function WorkoutDynamicIsland() {
   const clock = formatClock(elapsed);
 
   // Na iPhonie z wycięciem (PWA) wyspa wyrasta z wycięcia; bez wycięcia – zwykła pigułka pod paskiem stanu.
-  const overNotch = Platform.OS === 'web' && insets.top >= 40;
+  const overNotch = islandUsesNotch(insets.top);
   const top = overNotch ? ISLAND_TOP : insets.top + 8;
   const fullHeight = overNotch ? ISLAND_HEIGHT : COMPACT_HEIGHT;
   // Treść zawsze pod fizyczną wyspą (jej dół = NOTCH_TOP + NOTCH_HEIGHT).

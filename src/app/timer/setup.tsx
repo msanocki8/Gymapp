@@ -1,3 +1,4 @@
+import { AmbientBackground } from '@/components/ambient-background';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -112,6 +113,7 @@ export default function IntervalTimerSetupScreen() {
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
+      <AmbientBackground />
       <Stack.Screen options={{ orientation: 'portrait' }} />
       <StatusBar style="light" />
       <ScrollView

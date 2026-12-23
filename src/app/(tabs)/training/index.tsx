@@ -1,292 +1,151 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { cssInterop } from 'nativewind';
-import {
-  createContext,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ComponentRef,
-  type ReactNode,
-  type RefObject,
-} from 'react';
-import {
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import type { ScrollViewInstance, ViewStyle } from 'react-native';
-import { SymbolView } from 'expo-symbols';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
-import glassTokens from '@/constants/glass-tokens.json';
+
 import { APP_BOTTOM_BAR_CONTENT_HEIGHT } from '@/components/app-bottom-bar';
-import { AmbientBackground } from '@/components/ambient-background';
 import { AppSidePanel } from '@/components/app-side-panel';
-import { GymLogoTile } from '@/components/gym-flame';
-import { HomeLastWorkout } from '@/components/home-last-workout';
-import { ObsidianCard } from '@/components/obsidian-card';
-import { TrainingWeek } from '@/components/training-week';
-import { useGymApp } from '@/hooks/use-gym-app';
+import { weekThemeArtworkScript } from '@/components/summit/week-theme-art';
+import { DEFAULT_WEEK_THEME, isWeekTheme, WEEK_THEMES } from '@/lib/week-theme';
+import { summitDocument } from '@/components/summit/document';
+import { SummitFrame } from '@/components/summit/frame';
+import { summitSnapshot } from '@/components/summit/snapshot';
+import { workoutIslandTopInset } from '@/components/workout-dynamic-island';
 import { useAuth } from '@/hooks/use-auth';
-import { countWorkoutsThisWeek } from '@/lib/workout-goal';
-import { FilledPlayIcon } from '@/components/filled-play-icon';
-
-type CrossPlatformShadowStyle = ViewStyle & { boxShadow?: string };
-
-const softStartButtonGlow: CrossPlatformShadowStyle = Platform.OS === 'web'
-  ? { boxShadow: '0 0 16px rgba(163, 230, 53, 0.32), 0 8px 22px rgba(163, 230, 53, 0.16)' }
-  : {
-      shadowColor: '#A3E635',
-      shadowOpacity: 0.35,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 4 },
-      elevation: 6,
-    };
-
-const HERO_RADIUS = 40;
-const heroBorderGradient = [glassTokens.colors.glass.border, 'rgba(255,255,255,0.08)', 'rgba(134,239,172,0.30)'] as const;
-const heroFillGradient = ['#000000', '#000000', '#020F06', '#041C0B', '#06331A'] as const;
-const heroFillLocations = [0, 0.4, 0.6, 0.78, 1] as const;
-
-function HeroGlowCard({ children }: { children: ReactNode }) {
-  return (
-    <LinearGradient colors={heroBorderGradient} locations={[0, 0.5, 1]} style={styles.heroBorder}>
-      <View style={styles.heroInner}>
-        <LinearGradient
-          pointerEvents="none"
-          colors={heroFillGradient}
-          locations={heroFillLocations}
-          style={StyleSheet.absoluteFill}
-        />
-        <Svg
-          pointerEvents="none"
-          width="100%"
-          height="100%"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          style={StyleSheet.absoluteFill}>
-          <Defs>
-            <RadialGradient id="heroGlow" cx="52" cy="96" rx="70" ry="40" fx="52" fy="96" gradientUnits="userSpaceOnUse">
-              <Stop offset="0" stopColor="rgb(100,165,56)" stopOpacity="0.6" />
-              <Stop offset="0.22" stopColor="rgb(80,145,42)" stopOpacity="0.5" />
-              <Stop offset="0.5" stopColor="rgb(44,110,36)" stopOpacity="0.3" />
-              <Stop offset="0.8" stopColor="rgb(20,90,34)" stopOpacity="0" />
-            </RadialGradient>
-          </Defs>
-          <Rect x="0" y="0" width="100" height="100" fill="url(#heroGlow)" />
-        </Svg>
-        <View style={styles.heroContent}>{children}</View>
-      </View>
-    </LinearGradient>
-  );
-}
-
-const LocalBlurTargetContext = createContext<RefObject<ComponentRef<typeof View> | null> | null>(null);
-const startButtonGradient = [
-  glassTokens.gradients.startButton[0],
-  glassTokens.gradients.startButton[1],
-] as const;
-
-cssInterop(LinearGradient, { className: 'style' });
-
-function AppIcon({
-  name,
-  size,
-  color,
-}: {
-  name: ComponentProps<typeof SymbolView>['name'];
-  size: number;
-  color: string;
-}) {
-  return <SymbolView name={name} size={size} tintColor={color} />;
-}
+import { useDietDay } from '@/hooks/use-diet';
+import { useGymApp } from '@/hooks/use-gym-app';
+import { activeWorkout, useActiveWorkout } from '@/lib/active-workout-store';
+import { deviceStorage } from '@/lib/supabase';
+import { toLocalDateKey } from '@/lib/nutrition';
 
 export default function TrainingHomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const scrollRef = useRef<ScrollViewInstance>(null);
-  const blurTarget = useRef<ComponentRef<typeof View>>(null);
-  const {
-    userName,
-    plans,
-    plansLoading,
-    plansError,
-    reloadPlans,
-    sessions,
-    sessionsLoading,
-    sessionsError,
-    reloadSessions,
-  } = useGymApp();
-  const { weeklyWorkoutGoal } = useAuth();
-  const completedWorkouts = Math.min(countWorkoutsThisWeek(sessions), weeklyWorkoutGoal);
-  const weekDays = useMemo(() => {
-    const today = new Date();
-    const monday = new Date(today);
-    monday.setHours(0, 0, 0, 0);
-    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-
-    return Array.from({ length: 7 }, (_, index) => {
-      const dayStart = new Date(monday);
-      dayStart.setDate(monday.getDate() + index);
-      const dayEnd = new Date(dayStart);
-      dayEnd.setDate(dayStart.getDate() + 1);
-      const isToday = dayStart.toDateString() === today.toDateString();
-      const trained = sessions.some((session) =>
-        session.completedAt >= dayStart.getTime() && session.completedAt < dayEnd.getTime());
-
-      return {
-        label: ['P', 'W', 'Ś', 'C', 'P', 'S', 'N'][index],
-        today: isToday,
-        done: trained,
-      };
+  const stage = useRef(1);
+  const selectedPlan = useRef<string | null>(null);
+  const selectedLift = useRef<string | null>(null);
+  const [html, setHtml] = useState<string>();
+  const [menu, setMenu] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+  const { weeklyWorkoutGoal, user, setWeekTheme } = useAuth();
+  const storedTheme: unknown = user?.user_metadata.week_theme;
+  const weekTheme = isWeekTheme(storedTheme) ? storedTheme : DEFAULT_WEEK_THEME;
+  const savingTheme = useRef(false);
+  const { plans, plansLoading, plansError, reloadPlans, sessions, reloadSessions } = useGymApp();
+  const { entries, targets, reload: reloadDiet } = useDietDay(toLocalDateKey(now));
+  const waterKey = user?.id ? 'gym.water.' + user.id + '.' + toLocalDateKey(now) : null;
+  const water = useRef(0);
+  const [waterReady, setWaterReady] = useState<string | null>(null);
+  useEffect(() => {
+    if (!waterKey) return;
+    let cancelled = false;
+    void deviceStorage.getItem(waterKey).catch(() => null).then((value) => {
+      if (cancelled) return;
+      water.current = Math.max(0, Number(value) || 0);
+      setWaterReady(waterKey);
     });
-  }, [sessions]);
+    return () => { cancelled = true; };
+  }, [waterKey]);
+  const showIsland = useActiveWorkout((state) => state.isActive && state.isMinimized);
+  const top = showIsland ? workoutIslandTopInset(insets.top) : insets.top;
+  useFocusEffect(useCallback(() => {
+    setNow(new Date());
+    void reloadPlans();
+    void reloadSessions();
+    void reloadDiet();
+  }, [reloadPlans, reloadSessions, reloadDiet]));
 
-  useFocusEffect(
-    useCallback(() => {
-      scrollRef.current?.scrollTo({ y: 0, animated: false });
-      void reloadPlans();
-      void reloadSessions();
-    }, [reloadPlans, reloadSessions]),
-  );
+  const snapshot = useMemo(() => summitSnapshot({
+    now, plans, sessions, entries,
+    targets: targets ? [targets.kcal, targets.protein, targets.fat, targets.carbs] : null,
+    goal: weeklyWorkoutGoal, top, bottom: insets.bottom,
+  }), [now, plans, sessions, entries, targets, weeklyWorkoutGoal, top, insets.bottom]);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const payload = JSON.stringify({ ...snapshot, weekTheme, weekThemes: WEEK_THEMES, barHeight: APP_BOTTOM_BAR_CONTENT_HEIGHT, stage: stage.current, planId: selectedPlan.current, liftKey: selectedLift.current, water: waterReady === waterKey ? water.current : 0 }).replace(/</g, '\\u003c');
+      setHtml(summitDocument.replace('__GYM_WEEK_ART__', () => weekThemeArtworkScript).replace('__GYM_SNAPSHOT_JSON__', () => payload));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [snapshot, waterKey, waterReady, weekTheme]);
+
+  const onMessage = useCallback((message: string) => {
+    let command: { type?: string; value?: unknown } | null;
+    try {
+      command = JSON.parse(message);
+    } catch {
+      return;
+    }
+    if (!command) return;
+    if (command.type === 'stage' && (command.value === 0 || command.value === 1 || command.value === 2)) {
+      stage.current = command.value;
+    }
+    if (command.type === 'water' && typeof command.value === 'number' && Number.isInteger(command.value) && command.value >= 0 && command.value <= 100) {
+      water.current = command.value;
+      if (waterKey) void deviceStorage.setItem(waterKey, String(command.value)).catch(console.warn);
+    }
+    if (command.type === 'weekTheme' && isWeekTheme(command.value) && !savingTheme.current) {
+      savingTheme.current = true;
+      void setWeekTheme(command.value)
+        .catch(() => {
+          if (Platform.OS === 'web') window.alert('Nie udało się zapisać motywu. Spróbuj ponownie.');
+          else Alert.alert('Nie udało się zapisać motywu', 'Spróbuj ponownie.');
+        })
+        .finally(() => { savingTheme.current = false; });
+    }
+    if (command.type === 'menu') setMenu(true);
+    if (command.type === 'plan' && typeof command.value === 'string') selectedPlan.current = command.value;
+    if (command.type === 'lift' && typeof command.value === 'string') selectedLift.current = command.value;
+    if (command.type === 'start') {
+      const plan = plans.find((item) => item.id === command.value);
+      const current = activeWorkout.getState();
+      if (current.isActive) {
+        const resume = () => {
+          activeWorkout.restore();
+          if (current.isQuickStart) router.push({ pathname: '/workout-session', params: { quick: '1' } });
+          else if (current.planId) router.push({ pathname: '/workout-session', params: { planId: current.planId } });
+        };
+        if (plan?.id === current.planId) resume();
+        else if (Platform.OS === 'web') {
+          if (window.confirm('Trening już trwa. Wrócić do aktywnej sesji?')) resume();
+        } else {
+          Alert.alert('Trening już trwa', 'Możesz wrócić do aktywnej sesji.', [
+            { text: 'Anuluj', style: 'cancel' },
+            { text: 'Wróć do sesji', onPress: resume },
+          ]);
+        }
+      } else if (plan) {
+        router.push({ pathname: '/workout-session', params: { planId: plan.id } });
+      } else if (command.value === null && plans.length === 0) {
+        router.push('/workout-flow');
+      }
+    }
+    if (command.type === 'history') {
+      if (typeof command.value === 'string' && sessions.some((session) => session.id === command.value)) {
+        router.push({ pathname: '/(tabs)/history', params: { sessionId: command.value } });
+      } else if (command.value === null) {
+        router.navigate('/(tabs)/history');
+      }
+    }
+    if (command.type === 'calendar') {
+      const day = typeof command.value === 'string' && snapshot.week.some((item) => item.key === command.value)
+        ? command.value : undefined;
+      router.push(day ? { pathname: '/history-calendar', params: { day } } : '/history-calendar');
+    }
+    if (command.type === 'diet') router.navigate('/(tabs)/diet');
+    if (command.type === 'addFood') router.push({ pathname: '/diet-add', params: {
+      date: toLocalDateKey(now), mode: 'search',
+    } });
+  }, [now, plans, router, sessions, snapshot.week, waterKey, setWeekTheme]);
 
   return (
-    <View className="flex-1 bg-[#0A0D0B]">
-      <AmbientBackground blurTarget={blurTarget} />
-      <LocalBlurTargetContext.Provider value={blurTarget}>
-        <ScrollView
-          ref={scrollRef}
-          className="flex-1"
-          contentContainerStyle={{
-            flexGrow: 1,
-            paddingHorizontal: 20,
-            paddingTop: insets.top,
-            paddingBottom: APP_BOTTOM_BAR_CONTENT_HEIGHT + insets.bottom,
-          }}
-          showsVerticalScrollIndicator={false}>
-        <View className="mx-auto w-full max-w-[560px] gap-[22px]">
-          <View className="flex-row items-center justify-between gap-3">
-            <View className="flex-row items-center gap-3">
-              <GymLogoTile size={54} />
-              <View className="gap-[3px]">
-                <Text accessibilityRole="header" className="text-[18px] font-black tracking-[2.4px] text-text-primary">
-                  GYM<Text className="text-neon-lime">LOG</Text>
-                </Text>
-                <Text className="text-[11px] font-semibold tracking-[1.6px] text-text-muted">
-                  TWÓJ DZIENNIK TRENINGOWY
-                </Text>
-              </View>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Otwórz menu"
-              onPress={() => setIsMenuOpen(true)}
-              className="h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-black/35 active:opacity-75">
-              <AppIcon
-                name={{ ios: 'line.3.horizontal', android: 'menu', web: 'menu' }}
-                size={20}
-                color="#A3E635"
-              />
-            </Pressable>
-          </View>
-
-          <View className="min-w-0 py-[2px]">
-            <Text className="text-[26px] font-extrabold leading-[32px] tracking-[-0.7px] text-text-primary">
-              Cześć, <Text className="text-neon-lime">{userName}</Text>
-            </Text>
-          </View>
-
-          <ObsidianCard contentStyle={styles.weekCard}>
-            <TrainingWeek days={weekDays} done={sessionsLoading ? '…' : completedWorkouts} goal={weeklyWorkoutGoal} />
-            {sessionsError ? (
-              <Text className="mt-3 text-[12px] leading-[18px] text-red-300">
-                Nie udało się pobrać postępów. Spróbuj odświeżyć ekran.
-              </Text>
-            ) : null}
-          </ObsidianCard>
-
-          <HeroGlowCard>
-            <View className="flex-row items-center justify-between gap-3">
-              <View className="flex-row items-center gap-[8px] rounded-full border border-neon-bright/30 bg-neon-green/10 px-[12px] py-[8px]">
-                <View className="h-[7px] w-[7px] rounded-full bg-neon-lime" />
-                <Text className="text-[10px] font-black tracking-[1.1px] text-neon-lime">
-                  KROK 1 Z 3  ·  CZAS NA RUCH
-                </Text>
-              </View>
-              <AppIcon
-                name={{ ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' }}
-                size={20}
-                color="#A3E635"
-              />
-            </View>
-            <Text className="mt-[20px] text-[32px] font-black leading-[37px] tracking-[-0.8px] text-text-primary">
-              Zrób coś
-            </Text>
-            <Text className="text-[32px] font-black leading-[37px] tracking-[-0.8px] text-neon-lime">
-              swojego.
-            </Text>
-            <Text className="mt-[12px] max-w-[370px] text-[14px] leading-[21px] text-text-muted">
-              Nawet najmniejszy ruch się liczy. Załóż buty i idź po swoje.
-            </Text>
-            <View className="mt-[20px] gap-[14px]">
-              <View className="w-full overflow-visible rounded-full" style={softStartButtonGlow}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Rozpocznij trening"
-                  onPress={() => router.push('/workout-flow')}
-                  android_ripple={{ color: 'rgba(0, 0, 0, 0.14)' }}
-                  className="min-h-[56px] w-full overflow-hidden rounded-full active:opacity-85">
-                  <LinearGradient
-                    colors={startButtonGradient}
-                    start={{ x: 0, y: 0.5 }}
-                    end={{ x: 1, y: 0.5 }}
-                    className="min-h-[56px] w-full flex-row items-center justify-center gap-[11px] rounded-full px-4">
-                    <FilledPlayIcon size={17} color="#07150C" />
-                    <Text className="text-[16px] font-black text-[#07150C]">
-                      Rozpocznij trening
-                    </Text>
-                  </LinearGradient>
-                </Pressable>
-              </View>
-              <View className="flex-row items-center gap-[9px]">
-                <AppIcon
-                  name={{ ios: 'bolt.fill', android: 'bolt', web: 'bolt' }}
-                  size={15}
-                  color="#A3E635"
-                />
-                <Text className="text-[13px] font-semibold text-text-muted">
-                  Twój plan. Twoje tempo. Twój progres.
-                </Text>
-              </View>
-            </View>
-          </HeroGlowCard>
-
-          <HomeLastWorkout
-            sessions={sessions}
-            loading={sessionsLoading}
-            error={sessionsError}
-            onRetry={() => {
-              void reloadSessions();
-            }}
-            onOpenHistory={() => router.push('/(tabs)/history')}
-            onStart={() => router.push('/workout-flow')}
-          />
-        </View>
-        </ScrollView>
-      </LocalBlurTargetContext.Provider>
+    <View style={{ flex: 1, backgroundColor: '#070907' }}>
+      {html && <SummitFrame html={html} onMessage={onMessage} />}
       <AppSidePanel
-        visible={isMenuOpen}
-        onClose={() => setIsMenuOpen(false)}
+        visible={menu}
+        onClose={() => setMenu(false)}
         onAiCoachPress={() => router.push('/ai-coach')}
-        onHistoryPress={() => router.push('/(tabs)/history')}
-        onAccountPress={() => router.push('/(tabs)/account')}
+        onHistoryPress={() => router.navigate('/(tabs)/history')}
+        onAccountPress={() => router.navigate('/(tabs)/account')}
         plans={plans}
         plansLoading={plansLoading}
         plansError={plansError}
@@ -294,22 +153,3 @@ export default function TrainingHomeScreen() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  weekCard: {
-    gap: 0,
-    padding: 16,
-  },
-  heroBorder: {
-    borderRadius: HERO_RADIUS,
-    padding: 1,
-    width: '100%',
-  },
-  heroInner: {
-    borderRadius: HERO_RADIUS - 1,
-    overflow: 'hidden',
-  },
-  heroContent: {
-    padding: 25,
-  },
-});

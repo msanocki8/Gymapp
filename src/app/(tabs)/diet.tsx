@@ -100,6 +100,7 @@ export default function DietScreen() {
     setMenuMeal(null);
     router.push({ pathname: '/diet-add', params: { meal, date: dateKey, mode } });
   };
+  const mealsWithEntries = MEALS.filter((meal) => day.entries.some((entry) => entry.meal === meal.key)).length;
   const menuMealLabel = MEALS.find((meal) => meal.key === menuMeal)?.label ?? '';
 
   return (
@@ -128,13 +129,13 @@ export default function DietScreen() {
           </View>
 
           <View style={styles.days}>
-            <Pressable accessibilityLabel="Poprzedni dzień" hitSlop={10} onPress={() => setDateKey((key) => shiftDateKey(key, -1))}>
+            <Pressable accessibilityLabel="Poprzedni dzień" hitSlop={10} style={styles.dayArrow} onPress={() => setDateKey((key) => shiftDateKey(key, -1))}>
               <Chevron direction="left" />
             </Pressable>
             <Pressable onPress={() => setDateKey(todayKey)} accessibilityLabel="Wróć do dziś">
               <Text style={styles.dayLabel}>{formatDayLabel(dateKey, todayKey)}</Text>
             </Pressable>
-            <Pressable accessibilityLabel="Następny dzień" hitSlop={10} onPress={() => setDateKey((key) => shiftDateKey(key, 1))}>
+            <Pressable accessibilityLabel="Następny dzień" hitSlop={10} style={styles.dayArrow} onPress={() => setDateKey((key) => shiftDateKey(key, 1))}>
               <Chevron direction="right" />
             </Pressable>
           </View>
@@ -158,8 +159,10 @@ export default function DietScreen() {
           {day.error ? <Text style={styles.error}>{day.error}</Text> : null}
 
           <View style={styles.sectionHead}>
-            <Text style={styles.sectionEyebrow}>POSIŁKI</Text>
-            <Text style={styles.sectionTitle}>Co dziś zjadłeś</Text>
+            <Text style={styles.sectionTitle}>Posiłki</Text>
+            <Text style={styles.mealCount} accessibilityLabel={`${mealsWithEntries} z ${MEALS.length} posiłków z produktami`}>
+              {mealsWithEntries} z {MEALS.length}
+            </Text>
           </View>
 
           {MEALS.map((meal) => (
@@ -248,16 +251,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 44,
   },
-  days: {
+  days: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  dayArrow: {
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderColor: 'rgba(255,255,255,0.07)',
-    borderRadius: 20,
+    justifyContent: 'center',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#111512',
+    borderColor: '#263126',
     borderWidth: 1,
-    flexDirection: 'row',
-    height: 40,
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
   },
   dayLabel: { color: '#F5F7F2', fontSize: 13.5, fontWeight: '800' },
   loading: { alignItems: 'center', height: 230, justifyContent: 'center' },
@@ -272,8 +275,8 @@ const styles = StyleSheet.create({
   setupTitle: { color: '#F5F7F2', fontSize: 18, fontWeight: '900' },
   setupText: { color: '#9AA69F', fontSize: 13, lineHeight: 19 },
   error: { color: '#FCA5A5', fontSize: 13 },
-  sectionHead: { marginTop: 8 },
-  sectionEyebrow: { color: '#A3E635', fontSize: 10, fontWeight: '900', letterSpacing: 1.6 },
+  sectionHead: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
+  mealCount: { color: '#B2EE37', fontSize: 12, fontWeight: '800' },
   sectionTitle: { color: '#F5F7F2', fontSize: 20, fontWeight: '900' },
   hint: { color: '#5F6962', fontSize: 11.5, textAlign: 'center' },
   sheetOverlay: {

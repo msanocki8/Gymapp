@@ -2,6 +2,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useId } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, {
+  ClipPath,
   Defs,
   Ellipse,
   G,
@@ -15,7 +16,7 @@ import Svg, {
 const OUTER = 'M50 4C58 14 68 22 72 34C75 30 76 26 75 21C83 30 86 44 86 58C86 78 70 94 50 94C30 94 14 78 14 58C14 46 18 36 24 28C25 34 27 38 31 41C32 27 40 14 50 4Z';
 const INNER = 'M50 38C55 46 60 50 61 56C63 54 64 52 64 49C69 55 71 62 71 69C71 81 62 89 50 89C38 89 29 81 29 69C29 62 31 56 36 50C36 54 37 57 39 58C40 50 44 44 50 38Z';
 
-export type GymFlameVariant = 'lit' | 'off' | 'today';
+export type GymFlameVariant = 'lit' | 'off' | 'today' | 'timer' | 'mixed';
 
 export function GymFlame({
   size,
@@ -56,9 +57,36 @@ export function GymFlame({
           <Stop offset="0" stopColor="#BFF45C" />
           <Stop offset="1" stopColor="#EFFFB4" />
         </SvgLinearGradient>
+        {variant === 'mixed' && (
+          <ClipPath id={`${id}cut`}>
+            <Path d="M92 0H100V100H28Z" />
+          </ClipPath>
+        )}
+        {(variant === 'timer' || variant === 'mixed') && (
+          <>
+            <SvgLinearGradient id={`${id}dark`} x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor="#116849" />
+              <Stop offset="1" stopColor="#229766" />
+            </SvgLinearGradient>
+            <SvgLinearGradient id={`${id}mint`} x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor="#4DC990" />
+              <Stop offset="1" stopColor="#87E5AE" />
+            </SvgLinearGradient>
+          </>
+        )}
       </Defs>
-      <Path d={OUTER} fill={`url(#${id}o)`} stroke={`url(#${id}o)`} strokeWidth={3.5} strokeLinejoin="round" />
-      <Path d={INNER} fill={`url(#${id}i)`} stroke={`url(#${id}i)`} strokeWidth={3.5} strokeLinejoin="round" />
+      {variant !== 'timer' && (
+        <G>
+          <Path d={OUTER} fill={`url(#${id}o)`} stroke={`url(#${id}o)`} strokeWidth={3.5} strokeLinejoin="round" />
+          <Path d={INNER} fill={`url(#${id}i)`} stroke={`url(#${id}i)`} strokeWidth={3.5} strokeLinejoin="round" />
+        </G>
+      )}
+      {(variant === 'timer' || variant === 'mixed') && (
+        <G clipPath={variant === 'mixed' ? `url(#${id}cut)` : undefined}>
+          <Path d={OUTER} fill={`url(#${id}dark)`} stroke={`url(#${id}dark)`} strokeWidth={3.5} strokeLinejoin="round" />
+          <Path d={INNER} fill={`url(#${id}mint)`} stroke={`url(#${id}mint)`} strokeWidth={3.5} strokeLinejoin="round" />
+        </G>
+      )}
       {dumbbell ? (
         <G transform="translate(50 71) scale(0.7273)" fill="#0F2E1A">
           <Rect x={-22} y={-6.5} width={6} height={13} rx={3} />

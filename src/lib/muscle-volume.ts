@@ -117,6 +117,7 @@ export const exerciseMuscleMappings: Readonly<Record<string, ExerciseMuscleAssig
 	'lateral-raise': mapping(['lateralDelts']),
 	'cable-lateral-raise': mapping(['lateralDelts']),
 	'overhead-press': mapping(['frontDelts', 'lateralDelts'], ['triceps']),
+	'barbell-overhead-press': mapping(['frontDelts', 'lateralDelts'], ['triceps', 'abs']),
 	'dumbbell-curl': mapping(['biceps']),
 	'barbell-curl': mapping(['biceps']),
 	'incline-dumbbell-curl': mapping(['biceps']),
