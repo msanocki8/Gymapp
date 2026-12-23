@@ -18,6 +18,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import type { ViewStyle } from 'react-native';
 import { ExerciseDetailModal } from '@/components/exercise-detail-modal';
 import { ExercisePickerModal } from '@/components/exercise-picker-modal';
+import { PlanSetKeypad } from '@/components/plan-set-keypad';
 import { WorkoutSaveOverlay } from '@/components/workout-save-overlay';
 import { WorkoutProgressBox, WorkoutRestBar } from '@/components/workout-progress-box';
 import { SetUndoToast, WorkoutExerciseCard } from '@/components/workout-exercise-card';
@@ -1081,15 +1082,6 @@ export default function WorkoutSessionScreen() {
     setKeypadValue(exerciseConfigs[target.exerciseIndex]?.sets[target.setIndex]?.[target.field] ?? '');
   }
 
-  function pressKey(key: string) {
-    if (!keypadTarget) return;
-    setKeypadValue((current) => {
-      if (key === '⌫') return current.slice(0, -1);
-      if (key === '.' && (keypadTarget.field === 'reps' || current.includes('.'))) return current;
-      return current.length < 7 ? `${current}${key}` : current;
-    });
-  }
-
   function saveKeypadValue() {
     if (!keypadTarget) return;
     updateSetValue(keypadTarget.exerciseIndex, keypadTarget.setIndex, keypadTarget.field, keypadValue);
@@ -1469,50 +1461,20 @@ export default function WorkoutSessionScreen() {
             onPress={() => setKeypadTarget(null)}
             style={StyleSheet.absoluteFill}
           />
-          <View className="rounded-t-3xl border border-zinc-700 bg-zinc-900" style={styles.keypadSheet}>
-            <View className="mb-4 flex-row items-center justify-between">
-              <View>
-                <Text style={styles.keypadEyebrow}>{sessionExerciseNames[keypadTarget.exerciseIndex]}</Text>
-                <Text style={styles.keypadTitle}>
-                  SERIA {String(keypadTarget.setIndex + 1).padStart(2, '0')} · {keypadTarget.field === 'weight' ? keypadLabels.weightKeypad : keypadLabels.repsKeypad}
-                </Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Anuluj edycję"
-                onPress={() => setKeypadTarget(null)}
-                className="h-11 w-11 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 active:opacity-75">
-                <Text style={styles.keypadClose}>×</Text>
-              </Pressable>
-            </View>
-            <View className="mb-4 items-center justify-center rounded-2xl border border-lime-400/25 bg-zinc-950" style={styles.keypadDisplay}>
-              <Text style={styles.keypadValue}>{keypadValue || '0'}</Text>
-            </View>
-            <View style={styles.keypadGrid}>
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'].map((key) => {
-                const decimalDisabled = key === '.' && keypadTarget.field === 'reps';
-                return (
-                  <Pressable
-                    key={key}
-                    accessibilityRole="button"
-                    accessibilityLabel={key === '⌫' ? 'Usuń ostatnią cyfrę' : key === '.' ? 'Separator dziesiętny' : key}
-                    disabled={decimalDisabled}
-                    onPress={() => pressKey(key)}
-                    className="items-center justify-center rounded-2xl border border-zinc-700 bg-zinc-800 active:opacity-70"
-                    style={[styles.keypadKey, decimalDisabled && styles.keypadKeyDisabled]}>
-                    <Text style={styles.keypadKeyText}>{key}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Zapisz wartość serii"
-              onPress={saveKeypadValue}
-              className="mt-4 min-h-14 items-center justify-center rounded-2xl bg-lime-400 active:opacity-80"
-              style={styles.keypadSave}>
-              <Text style={styles.keypadSaveText}>ZAPISZ WARTOŚĆ</Text>
-            </Pressable>
+          <View style={styles.keypadSheet}>
+            <PlanSetKeypad
+              target={{
+                key: `${keypadTarget.exerciseIndex}:${keypadTarget.setIndex}:${keypadTarget.field}`,
+                exerciseName: sessionExerciseNames[keypadTarget.exerciseIndex],
+                setIndex: keypadTarget.setIndex,
+                field: keypadTarget.field,
+                label: keypadTarget.field === 'weight' ? keypadLabels.weightKeypad : keypadLabels.repsKeypad,
+                unit: keypadTarget.field === 'weight' ? keypadLabels.weight ?? 'KG' : keypadLabels.reps,
+              }}
+              value={keypadValue}
+              onChange={setKeypadValue}
+              onDone={saveKeypadValue}
+            />
           </View>
         </View>
       )}
@@ -1975,82 +1937,9 @@ const styles = StyleSheet.create({
     zIndex: 40,
   },
   keypadSheet: {
-    alignSelf: 'stretch',
-    borderColor: 'rgba(237,247,239,0.16)',
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    borderWidth: 1,
+    alignSelf: 'center',
     maxWidth: 560,
-    paddingHorizontal: 20,
-    paddingTop: 21,
-    paddingBottom: 18,
     width: '100%',
-  },
-  keypadEyebrow: {
-    color: '#A9B3A7',
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    maxWidth: 235,
-  },
-  keypadTitle: {
-    color: workoutColors.neon,
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 0.75,
-    marginTop: 5,
-  },
-  keypadClose: {
-    color: workoutColors.text,
-    fontSize: 24,
-    lineHeight: 27,
-  },
-  keypadDisplay: {
-    borderColor: 'rgba(198,255,72,0.3)',
-    borderRadius: 16,
-    borderWidth: 1,
-    minHeight: 66,
-  },
-  keypadValue: {
-    color: workoutColors.text,
-    fontSize: 30,
-    fontVariant: ['tabular-nums'],
-    fontWeight: '900',
-  },
-  keypadGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    justifyContent: 'center',
-  },
-  keypadKey: {
-    alignItems: 'center',
-    borderColor: 'rgba(237,247,239,0.12)',
-    borderRadius: 13,
-    borderWidth: 1,
-    flexBasis: '31%',
-    flexGrow: 1,
-    justifyContent: 'center',
-    minHeight: 49,
-  },
-  keypadKeyDisabled: {
-    opacity: 0.35,
-  },
-  keypadKeyText: {
-    color: workoutColors.text,
-    fontSize: 19,
-    fontWeight: '800',
-  },
-  keypadSave: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 54,
-  },
-  keypadSaveText: {
-    color: '#11160C',
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 0.9,
   },
   missingPlan: {
     padding: 22,

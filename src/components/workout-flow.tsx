@@ -11,9 +11,7 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withDelay,
   withRepeat,
-  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import { SymbolView } from 'expo-symbols';
@@ -23,26 +21,15 @@ import { FilledPlayIcon } from '@/components/filled-play-icon';
 
 import { APP_BOTTOM_BAR_CONTENT_HEIGHT, AppBottomBar } from '@/components/app-bottom-bar';
 import { AppSidePanel } from '@/components/app-side-panel';
-import { MuscleBars, ObsidianCard } from '@/components/obsidian-card';
-import { TrainingWeek } from '@/components/training-week';
+import { ObsidianCard } from '@/components/obsidian-card';
+import { WorkoutWeek } from '@/components/summit/workout-week';
 import { useGymApp } from '@/hooks/use-gym-app';
 import type { WorkoutPlan } from '@/hooks/use-gym-app';
-import { useAuth } from '@/hooks/use-auth';
 import { getPlanMuscleBars } from '@/lib/plan-muscles';
-import { countWorkoutsThisWeek } from '@/lib/workout-goal';
+import { dayKey, startOfWeek } from '@/lib/training-calendar';
 import { WorkoutScreen, workoutColors, workoutStyles } from '@/components/workout-ui';
 
 type CrossPlatformShadowStyle = ViewStyle & { boxShadow?: string };
-
-const startGlow: CrossPlatformShadowStyle = Platform.OS === 'web'
-  ? { boxShadow: '0 0 20px rgba(163, 230, 53, 0.45)' }
-  : {
-      shadowColor: '#A3E635',
-      shadowOpacity: 0.5,
-      shadowRadius: 14,
-      shadowOffset: { width: 0, height: 0 },
-      elevation: 8,
-    };
 
 const orbitShadow: CrossPlatformShadowStyle = Platform.OS === 'web'
   ? { boxShadow: '0 10px 24px rgba(0, 0, 0, 0.55), 0 0 18px rgba(163, 230, 53, 0.12)' }
@@ -121,49 +108,10 @@ function OrbitCard({ children, contentStyle }: PropsWithChildren<{ contentStyle?
   );
 }
 
-function Shimmer() {
-  const reducedMotion = useReducedMotion();
-  const progress = useSharedValue(0);
-  const [width, setWidth] = useState(0);
-
-  useEffect(() => {
-    if (reducedMotion) return;
-    progress.set(withRepeat(
-      withSequence(
-        withDelay(3500, withTiming(1, { duration: 1500, easing: Easing.inOut(Easing.cubic) })),
-        withTiming(0, { duration: 0 }),
-      ),
-      -1,
-      false,
-    ));
-    return () => cancelAnimation(progress);
-  }, [reducedMotion, progress]);
-
-  const sweepStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -160 + progress.get() * (width + 320) }, { skewX: '-18deg' }],
-  }));
-
-  if (reducedMotion) return null;
-  return (
-    <View
-      pointerEvents="none"
-      style={StyleSheet.absoluteFill}
-      onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}>
-      <Animated.View style={[styles.shimmer, sweepStyle]}>
-        <LinearGradient
-          colors={['rgba(232,255,170,0)', 'rgba(232,255,170,0.16)', 'rgba(232,255,170,0)']}
-          start={{ x: 0, y: 0.5 }}
-          end={{ x: 1, y: 0.5 }}
-          style={StyleSheet.absoluteFill}
-        />
-      </Animated.View>
-    </View>
-  );
-}
-
 const SPLIT_COLORS = ['#A3E635', '#4ADE80', '#2F7D46'] as const;
 
 function PlanRow({
+  suggested,
   plan,
   menuOpen,
   deleting,
@@ -172,6 +120,7 @@ function PlanRow({
   onEdit,
   onDelete,
 }: {
+  suggested: boolean;
   plan: WorkoutPlan;
   menuOpen: boolean;
   deleting: boolean;
@@ -190,28 +139,22 @@ function PlanRow({
   }));
 
   return (
-    <ObsidianCard>
-      {split.length > 0 ? (
-        <View style={styles.splitStrip}>
-          {split.map((part) => (
-            <View key={part.key} style={[styles.splitSegment, { flex: Math.max(1, part.percent), backgroundColor: part.color }]} />
-          ))}
-        </View>
-      ) : null}
+    <ObsidianCard highlighted={suggested}>
       <View style={styles.rowContent}>
         <View style={styles.rowTop}>
           <View style={styles.rowCopy}>
-            <Text numberOfLines={1} style={styles.rowTitle}>{plan.name}</Text>
+            {suggested ? <Text style={styles.pageEyebrow}>PROPONOWANY</Text> : null}
+            <Text numberOfLines={2} style={styles.rowTitle}>{plan.name}</Text>
             <Text numberOfLines={1} style={styles.rowMeta}>{plan.duration} min · {exerciseCountLabel(plan.exercises.length)}</Text>
-            {plan.focus ? <Text numberOfLines={2} style={styles.rowMeta}>{plan.focus}</Text> : null}
           </View>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Rozpocznij trening: ${plan.name}`}
             onPress={onStart}
-            style={({ pressed }) => [styles.playButton, startGlow, pressed && styles.pressed]}>
+            style={({ pressed }) => [styles.playButton, pressed && styles.pressed]}>
             <LinearGradient colors={['#22C55E', '#A3E635']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.playFill}>
-              <FilledPlayIcon size={17} color="#06210D" />
+              <FilledPlayIcon size={14} color="#06210D" />
+              <Text style={styles.playLabel}>Start</Text>
             </LinearGradient>
           </Pressable>
           <Pressable
@@ -223,6 +166,13 @@ function PlanRow({
             <Text style={styles.moreText}>⋮</Text>
           </Pressable>
         </View>
+        {split.length > 0 ? (
+          <View style={styles.splitStrip}>
+            {split.map((part) => (
+              <View key={part.key} style={[styles.splitSegment, { flex: Math.max(1, part.percent), backgroundColor: part.color }]} />
+            ))}
+          </View>
+        ) : null}
         {split.length > 0 ? (
           <View style={styles.pills} accessible accessibilityLabel={`Mięśnie: ${split.map((part) => `${part.label} ${part.percent}%`).join(', ')}`}>
             {split.map((part) => (
@@ -280,7 +230,6 @@ export function WorkoutFlow() {
     sessionsLoading,
     sessionsError,
   } = useGymApp();
-  const { weeklyWorkoutGoal } = useAuth();
   const insets = useSafeAreaInsets();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isWorkoutModePickerOpen, setIsWorkoutModePickerOpen] = useState(false);
@@ -310,9 +259,6 @@ export function WorkoutFlow() {
     ]);
   };
 
-  const returnToTraining = () => {
-    router.replace('/(tabs)/training');
-  };
   const startPlan = (plan: WorkoutPlan) => {
     router.push({ pathname: '/workout-session', params: { planId: plan.id } });
   };
@@ -322,26 +268,23 @@ export function WorkoutFlow() {
   };
 
   const today = new Date();
-  const startOfWeek = new Date(today);
-  startOfWeek.setHours(0, 0, 0, 0);
-  startOfWeek.setDate(startOfWeek.getDate() - ((startOfWeek.getDay() + 6) % 7));
-  const endOfWeek = new Date(startOfWeek);
+  const monday = startOfWeek(today);
+  const endOfWeek = new Date(monday);
   endOfWeek.setDate(endOfWeek.getDate() + 7);
   const sessionsThisWeek = sessions.filter((session) =>
-    session.completedAt >= startOfWeek.getTime() && session.completedAt < endOfWeek.getTime()
+    session.completedAt >= monday.getTime() && session.completedAt < endOfWeek.getTime()
   );
-  const completedThisWeek = Math.min(countWorkoutsThisWeek(sessions), weeklyWorkoutGoal);
   const completedPlanNamesThisWeek = new Set(sessionsThisWeek.map((session) => normalizeName(session.name)));
   const nextPlan = plans.find((plan) => !completedPlanNamesThisWeek.has(normalizeName(plan.name)));
   useCustomExercises();
-  const nextPlanBars = nextPlan ? getPlanMuscleBars(nextPlan) : [];
   const weekDays = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(startOfWeek);
-    date.setDate(startOfWeek.getDate() + index);
+    const date = new Date(monday);
+    date.setDate(monday.getDate() + index);
     const nextDate = new Date(date);
     nextDate.setDate(date.getDate() + 1);
     return {
-      label: ['P', 'W', 'Ś', 'C', 'P', 'S', 'N'][index],
+      key: dayKey(date),
+      label: date.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long' }),
       today: date.toDateString() === today.toDateString(),
       done: sessionsThisWeek.some((session) =>
         session.completedAt >= date.getTime() && session.completedAt < nextDate.getTime()
@@ -362,16 +305,9 @@ export function WorkoutFlow() {
           showsVerticalScrollIndicator={false}>
           <View className="w-full min-w-0 self-center" style={styles.page}>
             <View style={styles.pageHeader}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Wróć do treningów"
-                onPress={returnToTraining}
-                style={({ pressed }) => [styles.headerIconButton, pressed && styles.pressed]}>
-                <SymbolView name={{ ios: 'arrow.left', android: 'arrow_back', web: 'arrow_back' }} size={17} tintColor="#A3E635" />
-              </Pressable>
               <View style={styles.pageHeaderCopy}>
                 <Text style={styles.pageEyebrow}>CZAS NA RUCH</Text>
-                <Text style={styles.pageTitle}>Wybierz trening</Text>
+                <Text adjustsFontSizeToFit numberOfLines={1} style={styles.pageTitle}>Wybierz trening</Text>
               </View>
               <Pressable
                 accessibilityRole="button"
@@ -382,74 +318,39 @@ export function WorkoutFlow() {
               </Pressable>
             </View>
 
-            <ObsidianCard contentStyle={styles.weekCard}>
-              <TrainingWeek days={weekDays} done={sessionsLoading ? '…' : completedThisWeek} goal={weeklyWorkoutGoal} />
-              {sessionsError ? (
-                <Text accessibilityRole="alert" style={styles.weekError}>
-                  Nie udało się pobrać postępów treningowych.
-                </Text>
-              ) : null}
-            </ObsidianCard>
-
-            {!plansLoading && !plansError ? (
+            <WorkoutWeek week={weekDays} done={sessionsThisWeek.length} />
+            {sessionsError ? (
+              <Text accessibilityRole="alert" style={styles.weekError}>
+                Nie udało się pobrać postępów treningowych.
+              </Text>
+            ) : null}
+            <View style={styles.actions}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Szybki start: wybierz tryb treningu"
                 onPress={() => setIsWorkoutModePickerOpen(true)}
-                style={({ pressed }) => pressed && styles.pressed}>
+                style={({ pressed }) => [styles.quickButton, pressed && styles.pressed]}>
                 <OrbitCard contentStyle={styles.quickCard}>
-                  <LinearGradient colors={['#22C55E', '#A3E635']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.quickIcon, startGlow]}>
+                  <LinearGradient colors={['#22C55E', '#A3E635']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.quickIcon}>
                     <SymbolView name={{ ios: 'bolt.fill', android: 'bolt', web: 'bolt' }} size={20} tintColor="#06210D" />
                   </LinearGradient>
                   <View style={styles.quickCopy}>
-                    <Text style={styles.quickTitle}>Szybki start</Text>
-                    <Text numberOfLines={1} style={styles.quickSubtitle}>
-                      Wybierz tryb aktywności
-                    </Text>
+                    <Text adjustsFontSizeToFit numberOfLines={1} style={styles.quickTitle}>Szybki start</Text>
+                    <Text adjustsFontSizeToFit numberOfLines={1} style={styles.quickSubtitle}>Trening bez planu</Text>
                   </View>
-                  <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={14} tintColor="#A3E635" />
                 </OrbitCard>
               </Pressable>
-            ) : null}
-
-            {nextPlan && dataReady ? (
-              <LinearGradient
-                colors={['#1B4325', '#0E1C13']}
-                locations={[0, 0.6]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.proposedCard}>
-                <View pointerEvents="none" style={styles.proposedOrb} />
-                <Shimmer />
-                <View style={styles.proposedBadge}>
-                  <Text style={styles.proposedBadgeText}>PROPONOWANY</Text>
-                </View>
-                <Text numberOfLines={2} style={styles.proposedTitle}>{nextPlan.name}</Text>
-                <Text style={styles.proposedMeta}>{nextPlan.duration} min · {exerciseCountLabel(nextPlan.exercises.length)}</Text>
-                <Text style={styles.proposedHint}>Ten plan czeka najdłużej w tym tygodniu.</Text>
-                <View style={styles.proposedBars}>
-                  <MuscleBars rows={nextPlanBars} />
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Rozpocznij trening: ${nextPlan.name}`}
-                  onPress={() => startPlan(nextPlan)}
-                  style={({ pressed }) => [styles.startPressable, startGlow, pressed && styles.pressed]}>
-                  <LinearGradient
-                    colors={['#22C55E', '#A3E635']}
-                    start={{ x: 0, y: 0.5 }}
-                    end={{ x: 1, y: 0.5 }}
-                    style={styles.startButton}>
-                    <FilledPlayIcon size={16} color="#04210F" />
-                    <Text style={styles.startText}>Rozpocznij</Text>
-                  </LinearGradient>
-                </Pressable>
-              </LinearGradient>
-            ) : null}
+              <Pressable accessibilityRole="button" onPress={() => router.push('/timer/setup')}
+                style={({ pressed }) => [styles.timerButton, pressed && styles.pressed]}>
+                <LinearGradient colors={['#24C85C', '#ACEB34']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.3 }} style={styles.timerFill}>
+                  <SymbolView name={{ ios: 'timer', android: 'timer', web: 'timer' }} size={20} tintColor="#061507" />
+                  <Text style={styles.timerLabel}>Timer</Text>
+                </LinearGradient>
+              </Pressable>
+            </View>
 
             <View style={styles.sectionHeader}>
               <View style={styles.sectionCopy}>
-                <Text style={styles.sectionEyebrow}>TWOJE PLANY · {plans.length}</Text>
                 <Text style={styles.sectionTitle}>Zapisane treningi</Text>
               </View>
               <Pressable
@@ -491,6 +392,7 @@ export function WorkoutFlow() {
                   <Animated.View key={plan.id} entering={FadeInDown.delay(50 + index * 70).springify().damping(16)}>
                   <PlanRow
                     key={plan.id}
+                    suggested={dataReady && nextPlan?.id === plan.id}
                     plan={plan}
                     menuOpen={openPlanMenuId === plan.id}
                     deleting={deletingPlanId === plan.id}
@@ -657,7 +559,7 @@ const styles = StyleSheet.create({
   page: {
     alignSelf: 'center',
     gap: 12,
-    maxWidth: 760,
+    maxWidth: 560,
     width: '100%',
   },
   pageHeader: {
@@ -680,9 +582,9 @@ const styles = StyleSheet.create({
   },
   pageTitle: {
     color: workoutColors.text,
-    fontSize: 22,
+    fontSize: 33,
     fontWeight: '900',
-    letterSpacing: -0.4,
+    letterSpacing: -1.1,
   },
   headerIconButton: {
     alignItems: 'center',
@@ -694,7 +596,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 44,
   },
-  weekCard: { padding: 16 },
   weekError: {
     color: '#fca5a5',
     flexBasis: '100%',
@@ -716,27 +617,13 @@ const styles = StyleSheet.create({
     borderRadius: 19.5,
     overflow: 'hidden',
   },
-  shimmer: {
-    bottom: 0,
-    position: 'absolute',
-    top: 0,
-    width: 120,
-  },
-  quickCard: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 14,
-    minHeight: 70,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  quickIcon: {
-    alignItems: 'center',
-    borderRadius: 23,
-    height: 46,
-    justifyContent: 'center',
-    width: 46,
-  },
+  actions: { flexDirection: 'row', gap: 10, marginBottom: 5 },
+  quickButton: { flex: 1.8 },
+  timerButton: { flex: 1, borderRadius: 20, backgroundColor: '#247925', paddingBottom: 3 },
+  timerFill: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 20 },
+  timerLabel: { color: '#061507', fontSize: 17, fontWeight: '900' },
+  quickCard: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 60, paddingHorizontal: 12 },
+  quickIcon: { alignItems: 'center', borderRadius: 13, height: 38, justifyContent: 'center', width: 38 },
   quickCopy: {
     flex: 1,
     gap: 2,
@@ -860,73 +747,6 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.6,
   },
-  proposedCard: {
-    borderColor: 'rgba(163,230,53,0.22)',
-    borderRadius: 26,
-    borderWidth: 1,
-    overflow: 'hidden',
-    padding: 18,
-  },
-  proposedOrb: {
-    backgroundColor: 'rgba(163,230,53,0.09)',
-    borderRadius: 70,
-    height: 140,
-    position: 'absolute',
-    right: -40,
-    top: -40,
-    width: 140,
-  },
-  proposedBadge: {
-    alignSelf: 'flex-start',
-    borderColor: 'rgba(163,230,53,0.4)',
-    borderRadius: 99,
-    borderWidth: 1,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-  },
-  proposedBadgeText: {
-    color: '#BEF264',
-    fontSize: 9.5,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  proposedTitle: {
-    color: workoutColors.text,
-    fontSize: 23,
-    fontWeight: '900',
-    letterSpacing: -0.4,
-    marginTop: 10,
-  },
-  proposedMeta: {
-    color: '#A9B5AC',
-    fontSize: 12.5,
-    marginTop: 3,
-  },
-  proposedHint: {
-    color: '#C9D1CB',
-    fontSize: 12.5,
-    marginTop: 6,
-  },
-  proposedBars: {
-    marginTop: 12,
-  },
-  startPressable: {
-    borderRadius: 999,
-    marginTop: 14,
-  },
-  startButton: {
-    alignItems: 'center',
-    borderRadius: 999,
-    flexDirection: 'row',
-    gap: 8,
-    height: 48,
-    justifyContent: 'center',
-  },
-  startText: {
-    color: '#04210F',
-    fontSize: 15,
-    fontWeight: '900',
-  },
   sectionHeader: {
     alignItems: 'flex-end',
     flexDirection: 'row',
@@ -937,13 +757,6 @@ const styles = StyleSheet.create({
   sectionCopy: {
     flex: 1,
     minWidth: 0,
-  },
-  sectionEyebrow: {
-    color: '#A3E635',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1.5,
-    marginBottom: 3,
   },
   sectionTitle: {
     color: workoutColors.text,
@@ -969,16 +782,10 @@ const styles = StyleSheet.create({
   list: {
     gap: 10,
   },
-  splitStrip: {
-    flexDirection: 'row',
-    gap: 2,
-    height: 5,
-  },
-  splitSegment: {
-    height: '100%',
-  },
+  splitStrip: { flexDirection: 'row', gap: 4, height: 15, marginTop: 16, borderRadius: 9, overflow: 'hidden' },
+  splitSegment: { height: '100%', borderRadius: 4 },
   rowContent: {
-    paddingBottom: 13,
+    paddingBottom: 17,
     paddingLeft: 16,
     paddingRight: 12,
     paddingTop: 13,
@@ -994,7 +801,7 @@ const styles = StyleSheet.create({
   },
   rowTitle: {
     color: workoutColors.text,
-    fontSize: 15.5,
+    fontSize: 24,
     fontWeight: '900',
   },
   rowMeta: {
@@ -1002,55 +809,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
-  pills: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 10,
-  },
-  pill: {
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 999,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: 5,
-    paddingBottom: 3,
-    paddingLeft: 7,
-    paddingRight: 9,
-    paddingTop: 3,
-  },
-  pillDot: {
-    borderRadius: 4,
-    height: 8,
-    width: 8,
-  },
-  pillLabel: {
-    color: '#C9D1CB',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  pillPercent: {
-    color: '#7F8983',
-    fontWeight: '600',
-  },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, marginTop: 12 },
+  pill: { alignItems: 'center', flexDirection: 'row', gap: 4 },
+  pillDot: { borderRadius: 2, height: 8, width: 8 },
+  pillLabel: { color: '#C9D1CB', fontSize: 12, fontWeight: '600' },
+  pillPercent: { color: '#F3F8F2', fontSize: 14, fontWeight: '900' },
   noMuscles: {
     color: '#7F8983',
     fontSize: 11.5,
     marginTop: 8,
   },
-  playButton: {
-    borderRadius: 22,
-    height: 44,
-    width: 44,
-  },
-  playFill: {
-    alignItems: 'center',
-    borderRadius: 22,
-    flex: 1,
-    justifyContent: 'center',
-  },
+  playButton: { borderRadius: 13, backgroundColor: '#28762B', paddingBottom: 3 },
+  playFill: { alignItems: 'center', flexDirection: 'row', gap: 5, paddingHorizontal: 13, height: 38, borderRadius: 13, justifyContent: 'center' },
+  playLabel: { fontWeight: '900', fontSize: 14, color: '#061507' },
   moreButton: {
     alignItems: 'center',
     height: 44,

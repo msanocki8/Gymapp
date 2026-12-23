@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -16,6 +16,7 @@ import {
   formatWeekRange,
   groupByDay,
   monthCells,
+  parseDayKey,
   weeksOfMonth,
   workoutsLabel,
 } from '@/lib/training-calendar';
@@ -32,13 +33,22 @@ function Chevron({ direction, disabled = false }: { direction: 'left' | 'right';
 
 export default function HistoryCalendarScreen() {
   const router = useRouter();
+  const { day } = useLocalSearchParams<{ day?: string }>();
   const { sessions } = useGymApp();
   const [today] = useState(() => new Date());
   const todayKey = dayKey(today);
   const byDay = useMemo(() => groupByDay(sessions), [sessions]);
 
-  const [month, setMonth] = useState(() => ({ year: today.getFullYear(), month: today.getMonth() }));
+  const [initialDate] = useState(() => {
+    if (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      const parsed = parseDayKey(day);
+      if (dayKey(parsed) === day && day <= todayKey) return parsed;
+    }
+    return today;
+  });
+  const [month, setMonth] = useState(() => ({ year: initialDate.getFullYear(), month: initialDate.getMonth() }));
   const [selected, setSelected] = useState(() => {
+    if (day === dayKey(initialDate)) return day;
     const latest = sessions[0];
     return latest ? dayKey(new Date(latest.completedAt)) : todayKey;
   });

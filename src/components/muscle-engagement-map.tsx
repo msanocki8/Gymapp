@@ -1,6 +1,6 @@
 import { useId } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from 'react-native-svg';
+import { Platform, Pressable, Text, View } from 'react-native';
+import Svg, { Defs, G, LinearGradient, Path, Stop } from 'react-native-svg';
 
 import { muscleVolumeMapColors } from '@/constants/muscle-volume';
 import type { Exercise } from '@/constants/exercise-library';
@@ -59,7 +59,7 @@ const matchers: Record<MuscleGroup, RegExp> = {
 const colors: Record<MuscleRole, { start: string; end: string; glow: string }> = {
   primary: { start: '#E8FFAA', end: '#79DD20', glow: '#B7FF35' },
   secondary: { start: '#B8FCFF', end: '#28C5D9', glow: '#45E8F2' },
-  inactive: { start: '#536159', end: '#303B34', glow: '#536159' },
+  inactive: { start: '#AFC1BF', end: '#92A9A5', glow: '#A3B7B4' },
 };
 
 const volumeColors: Record<MuscleStatus, { fill: string; glow: string }> = {
@@ -75,36 +75,69 @@ const volumeHighlights: Record<MuscleStatus, string> = {
   warning: muscleVolumeMapColors.warning.highlight,
 };
 
+// Half outlines share a vertical axis at x = 160.
+const silhouette = `M160 53 L146 53 Q148 75 135 80 L117 85
+ C94 88 84 98 82 120 Q74 133 71 155 L62 172
+ C48 185 56 206 46 232 Q38 239 36 256 Q35 262 39 258 L45 249 L41 274 Q42 279 46 274 L50 258 L47 279 Q49 283 52 277 L56 258 L55 275 Q57 279 60 274 L63 256 L64 269 Q67 271 68 264 L64 236
+ Q85 203 85 185 Q95 168 104 138
+ C105 158 118 177 120 198 Q123 213 113 238
+ C103 269 101 307 107 340 Q112 364 109 383
+ C100 410 105 436 107 459 L105 489 Q103 497 90 508
+ Q82 516 85 524 Q90 530 119 527 Q127 526 124 513 L122 494
+ C122 459 135 444 133 409 L136 374 Q152 334 153 307
+ L158 278 L161 278 Z`;
+
+const head = 'M160 6 C141 6 133 18 135 38 Q129 38 135 50 L139 53 Q143 62 153 67 Q160 71 167 67 Q177 62 181 53 L185 50 Q191 38 185 38 C187 18 179 6 160 6Z';
+
+const arms: MuscleRegion[] = [
+  { group: 'lateralDelts', path: 'M112 87 C93 86 83 99 84 124 Q87 121 94 119 Q94 99 112 87Z' },
+  { group: 'forearms', path: 'M63 174 Q53 184 53 201 L48 230 Q53 233 55 228 Q70 198 72 185Z' },
+  { group: 'forearms', path: 'M82 183 Q72 185 69 199 L56 232 L63 234 Q84 201 82 183Z' },
+];
+
 const frontRegions: MuscleRegion[] = [
-  { group: 'frontDelts', path: 'M101 88 C91 85 81 90 77 99 L82 112 L96 119 L114 101 C111 95 106 90 101 88 Z' },
-  { group: 'lateralDelts', path: 'M76 97 C67 98 61 104 60 113 C59 123 66 131 78 133 L91 122 L82 113 C77 109 75 103 76 97 Z' },
-  { group: 'chest', path: 'M137 104 C127 96 111 95 99 101 C91 105 89 115 92 126 C96 139 111 148 133 150 C137 140 139 127 137 104 Z' },
-  { group: 'upperChest', path: 'M136 105 C126 99 111 98 100 103 C96 106 95 110 95 115 C108 112 123 114 136 121 Z' },
-  { group: 'biceps', path: 'M76 130 C68 135 65 147 68 159 L76 183 C79 190 87 192 92 187 L89 159 C88 150 91 142 97 136 Z' },
-  { group: 'forearms', path: 'M68 190 C63 197 63 207 66 217 L78 247 C81 254 89 255 94 250 L83 215 C81 207 82 198 87 191 Z' },
-  { group: 'abs', path: 'M119 157 C124 154 131 154 138 157 L138 177 C132 180 125 180 119 177 Z' },
-  { group: 'abs', path: 'M119 181 C125 184 132 184 138 181 L138 201 C132 204 125 204 119 201 Z' },
-  { group: 'abs', path: 'M119 205 C125 208 132 208 138 205 L138 224 C132 227 125 227 119 224 Z' },
-  { group: 'obliques', path: 'M94 148 C103 152 109 154 113 155 L113 218 C105 216 97 211 93 203 Z' },
-  { group: 'quads', path: 'M111 260 C119 255 130 255 137 260 L137 349 C132 358 120 361 111 354 C105 340 103 324 104 306 Z' },
-  { group: 'adductors', path: 'M129 266 C134 268 137 275 137 286 L136 329 C132 326 129 318 128 307 Z' },
-  { group: 'calves', path: 'M112 371 C120 366 131 367 137 373 L135 435 C133 451 129 465 124 477 L109 477 C111 458 106 442 105 427 C104 407 107 386 112 371 Z' },
+  ...arms,
+  { group: 'traps', path: 'M145 70 Q136 82 118 85 L153 95Z' },
+  { group: 'frontDelts', path: 'M115 87 Q96 95 94 119 C113 117 114 99 127 91Z' },
+  { group: 'upperChest', path: 'M159 101 Q149 92 129 92 Q121 95 113 110 Q136 102 159 117Z' },
+  { group: 'chest', path: 'M159 117 Q134 103 113 110 L102 122 C108 137 128 150 148 146 Q159 144 159 134Z' },
+  { group: 'biceps', path: 'M102 121 C86 119 76 145 73 168 Q72 179 83 172 Q99 157 102 121Z' },
+  { group: 'triceps', path: 'M102 139 Q96 163 84 174 L85 181 Q96 161 102 139Z' },
+  { group: 'obliques', path: 'M106 133 Q120 146 135 148 L135 171 Q120 159 112 156Z M114 161 L135 174 L135 193 L119 183Z' },
+  { group: 'obliques', path: 'M120 188 L135 198 Q139 228 148 245 L117 225 Q123 208 120 188Z' },
+  { group: 'abs', path: 'M159 148 Q139 146 138 156 L138 171 L159 167Z' },
+  { group: 'abs', path: 'M159 170 L137 174 L138 191 Q146 194 159 190Z' },
+  { group: 'abs', path: 'M159 193 Q149 197 138 194 L142 214 L159 215Z' },
+  { group: 'abs', path: 'M159 218 L143 216 Q146 236 159 255Z' },
+  { group: 'adductors', path: 'M123 243 Q141 252 156 275 Q154 301 144 325 Q141 282 123 243Z' },
+  { group: 'quads', path: 'M115 233 Q100 296 112 352 Q110 280 125 256Z' },
+  { group: 'quads', path: 'M126 260 C114 286 110 327 120 353 Q127 353 133 328 Q143 301 126 260Z' },
+  { group: 'quads', path: 'M141 310 Q140 332 127 351 C123 370 135 372 138 358 Q147 327 141 310Z' },
+  { group: 'calves', path: 'M111 384 C99 420 114 451 107 484 L113 483 Q124 418 111 384Z' },
+  { group: 'calves', path: 'M130 384 C138 423 125 447 118 467 L119 416 Q120 397 130 384Z' },
 ];
 
 const backRegions: MuscleRegion[] = [
-  { group: 'rearDelts', path: 'M101 88 C90 85 79 90 75 100 L82 113 L96 120 L114 101 C111 95 106 90 101 88 Z' },
-  { group: 'lateralDelts', path: 'M74 98 C66 99 60 106 60 115 C60 124 67 131 79 133 L92 122 L83 114 C77 109 74 104 74 98 Z' },
-  { group: 'traps', path: 'M140 82 C129 82 117 91 108 103 L124 123 L138 141 Z' },
-  { group: 'upperBack', path: 'M139 119 C130 123 124 133 121 146 L124 165 L138 159 Z' },
-  { group: 'triceps', path: 'M76 130 C68 135 65 147 68 159 L76 183 C79 190 87 192 92 187 L89 159 C88 150 91 142 97 136 Z' },
-  { group: 'forearms', path: 'M68 190 C63 197 63 207 66 217 L78 247 C81 254 89 255 94 250 L83 215 C81 207 82 198 87 191 Z' },
-  { group: 'lats', path: 'M99 119 C107 126 112 135 114 146 L117 205 C109 217 98 225 89 220 C84 203 81 185 83 167 C84 147 89 131 99 119 Z' },
-  { group: 'lowerBack', path: 'M118 153 C124 150 132 150 138 153 L138 229 C132 236 124 236 118 229 Z' },
-  { group: 'glutes', path: 'M101 237 C111 229 126 231 138 237 L138 276 C129 287 116 290 104 282 C97 272 96 252 101 237 Z' },
-  { group: 'hamstrings', path: 'M108 291 C117 285 129 287 138 293 L137 355 C132 366 121 371 111 364 C105 348 103 329 104 313 Z' },
-  { group: 'adductors', path: 'M130 295 C135 299 137 307 137 321 L136 347 C132 343 129 334 128 324 Z' },
-  { group: 'calves', path: 'M111 374 C117 367 130 367 137 374 L136 411 C134 423 125 431 115 425 C108 416 106 399 108 386 Z' },
+  ...arms,
+  { group: 'traps', path: 'M146 66 L159 72 L159 165 Q151 161 143 126 Q139 104 114 86 Q138 82 146 66Z' },
+  { group: 'rearDelts', path: 'M114 88 Q96 96 94 119 Q117 121 132 103Z' },
+  { group: 'upperBack', path: 'M134 105 Q142 117 144 135 Q126 133 107 121Z' },
+  { group: 'upperBack', path: 'M107 124 Q121 135 145 137 L152 155 Q124 149 107 124Z' },
+  { group: 'triceps', path: 'M98 121 Q76 121 71 163 L82 152 Q93 146 98 121Z' },
+  { group: 'triceps', path: 'M103 123 L99 126 Q94 146 84 155 Q77 161 81 178 Q94 164 103 123Z' },
+  { group: 'lats', path: 'M106 129 Q129 155 152 159 Q140 193 122 209 Q122 186 113 162Z' },
+  { group: 'lowerBack', path: 'M158 166 C148 174 150 189 130 206 L157 235Z' },
+  { group: 'obliques', path: 'M121 212 L129 207 L142 223 Q129 218 119 226Z' },
+  { group: 'glutes', path: 'M117 229 Q138 216 156 236 Q143 232 111 256Z' },
+  { group: 'glutes', path: 'M111 260 Q129 240 154 238 Q165 268 148 278 C125 291 110 275 111 260Z' },
+  { group: 'adductors', path: 'M146 281 L156 276 Q152 318 140 340Z' },
+  { group: 'hamstrings', path: 'M108 267 Q113 280 125 282 Q112 319 113 356 Q102 302 108 267Z' },
+  { group: 'hamstrings', path: 'M127 283 Q115 312 117 359 Q124 349 133 364 Q137 319 144 282Z' },
+  { group: 'calves', path: 'M111 378 Q102 400 108 438 Q119 444 120 418 L117 397Z' },
+  { group: 'calves', path: 'M130 377 Q119 393 121 422 Q121 441 128 438 Q136 411 130 377Z' },
+  { group: 'calves', path: 'M109 443 L116 442 L113 482 L108 486Z M119 437 L127 441 L119 477Z' },
 ];
+
 
 function normalizeMuscle(value: string) {
   return value.toLocaleLowerCase('pl-PL').replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -165,7 +198,6 @@ function MuscleShape({
   region,
   roles,
   id,
-  mirrored = false,
   volume,
   selected,
   onMuscleSelect,
@@ -173,64 +205,45 @@ function MuscleShape({
   region: MuscleRegion;
   roles: Record<MuscleGroup, MuscleRole>;
   id: string;
-  mirrored?: boolean;
   volume?: MuscleVolume;
   selected?: boolean;
   onMuscleSelect?: (muscleId: MuscleId) => void;
 }) {
   const role = roles[region.group];
-  const aggregateColor = volumeColors[volume?.status ?? 'no-stimulus'];
-  const hasStimulus = volume ? volume.performedSets > 0 : role !== 'inactive';
-  const strokeColor = volume ? aggregateColor.glow : colors[role].glow;
-  const fill = volume
+  const fill = volume && volume.status !== 'no-stimulus'
     ? `url(#${volumeGradientId(id, region.group)})`
     : `url(#${gradientId(id, role)})`;
-  const transform = mirrored ? 'translate(280 0) scale(-1 1)' : undefined;
-  return (
-    <>
-      {hasStimulus && !volume && (
-        <Path
-          d={region.path}
-          transform={transform}
-          fill="none"
-          stroke={strokeColor}
-          strokeOpacity={0.2}
-          strokeWidth={7}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          onPress={onMuscleSelect ? () => onMuscleSelect(region.group) : undefined}
-        />
-      )}
-      {hasStimulus && !volume && (
-        <Path
-          d={region.path}
-          transform={transform}
-          fill="none"
-          stroke={strokeColor}
-          strokeOpacity={0.3}
-          strokeWidth={2.8}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          onPress={onMuscleSelect ? () => onMuscleSelect(region.group) : undefined}
-        />
-      )}
-      <Path
-        d={region.path}
-        transform={transform}
-        fill={fill}
-        stroke={selected ? '#E8FFAA' : '#18211B'}
-        strokeOpacity={0.92}
-        strokeWidth={selected ? 2.2 : 1.15}
-        strokeLinejoin="round"
-        accessibilityLabel={volume
-          ? `${volume.name}: ${volume.performedSets} wykonanych serii, status: ${volume.status}`
-          : undefined}
-        onPress={onMuscleSelect ? () => onMuscleSelect(region.group) : undefined}
-      />
-    </>
-  );
-}
+  const outline = {
+    d: region.path,
+    fill,
+    stroke: selected ? '#C3FF58' : '#D7E1E0',
+    strokeWidth: selected ? 2.8 : 1.65,
+    strokeLinejoin: 'round' as const,
+  };
+  const label = volume ? `${volume.name}, wykonane serie: ${volume.performedSets}` : undefined;
+  const select = onMuscleSelect ? () => onMuscleSelect(region.group) : undefined;
 
+  if (Platform.OS === 'web' && select) {
+    return (
+      <path
+        {...outline}
+        role="button"
+        aria-label={label}
+        aria-pressed={selected}
+        tabIndex={0}
+        style={{ cursor: 'pointer' }}
+        onClick={select}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            select();
+          }
+        }}
+      />
+    );
+  }
+  return <Path {...outline} accessibilityLabel={label} onPress={select} />;
+}
 export function MuscleEngagementMap({
   exercise,
   view,
@@ -239,6 +252,7 @@ export function MuscleEngagementMap({
   selectedMuscleId,
   onMuscleSelect,
   showControls = true,
+  compact = false,
 }: {
   exercise?: Exercise;
   view: BodyView;
@@ -247,29 +261,25 @@ export function MuscleEngagementMap({
   selectedMuscleId?: MuscleId;
   onMuscleSelect?: (muscleId: MuscleId) => void;
   showControls?: boolean;
+  compact?: boolean;
 }) {
-  const id = useId().replace(/:/g, '');
+  const id = 'anatomy' + useId().replace(/[^a-zA-Z0-9]/g, '');
   const regions = view === 'front' ? frontRegions : backRegions;
   const roles = exercise
     ? getMuscleRoles(exercise)
     : Object.fromEntries((Object.keys(matchers) as MuscleGroup[]).map((group) => [group, 'inactive'])) as Record<MuscleGroup, MuscleRole>;
   const volumesById = new Map(volumes?.map((volume) => [volume.muscleId, volume]));
-  const arm = 'M82 91 C70 91 62 98 59 111 C56 123 62 139 66 152 L73 182 C75 190 82 194 89 190 L87 159 C86 147 90 137 101 126 L111 108 Z M73 188 C66 191 62 198 64 207 L76 246 C79 254 87 257 94 251 L84 215 C82 205 84 198 89 190 Z';
-  const leg = 'M109 249 C98 254 94 269 96 287 L103 346 C105 362 112 372 123 373 C133 371 138 362 139 349 L139 267 C131 255 120 249 109 249 Z M113 374 C105 382 104 396 106 412 L111 449 C112 460 109 471 105 481 L139 481 C135 468 136 452 137 439 L139 376 C130 369 121 369 113 374 Z';
-  const torso = 'M116 69 L116 81 C106 83 96 87 86 94 C75 94 68 100 65 110 C62 122 70 134 81 140 L92 151 L91 218 C92 232 101 241 111 247 L169 247 C179 241 188 232 189 218 L188 151 L199 140 C210 134 218 122 215 110 C212 100 205 94 194 94 C184 87 174 83 164 81 L164 69 Z';
-  const halfRegions = regions.filter((region) => region.group !== 'chest' || view === 'front');
-  const lateralDeltsPath = halfRegions.find((region) => region.group === 'lateralDelts')?.path;
-
   const gradient = (role: MuscleRole) => (
     <LinearGradient id={gradientId(id, role)} x1="0" y1="0" x2="0.8" y2="1">
       <Stop offset="0" stopColor={colors[role].start} />
+      <Stop offset="0.5" stopColor={colors[role].glow} />
       <Stop offset="1" stopColor={colors[role].end} />
     </LinearGradient>
   );
 
   return (
     <View
-      style={{ alignItems: 'center', justifyContent: 'center', height: 336, width: '100%', marginTop: 10, position: 'relative' }}
+      style={{ alignItems: 'center', justifyContent: 'center', height: showControls ? 388 : compact ? 294 : 336, width: '100%', marginTop: 10, position: 'relative' }}
     >
       {showControls ? (
         <View
@@ -303,24 +313,18 @@ export function MuscleEngagementMap({
         </View>
       ) : null}
       <View
-        accessible
+        accessible={!onMuscleSelect}
         accessibilityLabel={volumes
           ? `Mapa statusu i liczby wykonanych serii mięśni, widok ${view === 'front' ? 'z przodu' : 'z tyłu'}`
           : `Mapa mięśni dla ćwiczenia ${exercise?.name ?? 'ćwiczenia'}, widok ${view === 'front' ? 'z przodu' : 'z tyłu'}`}
-        accessibilityRole="image"
+        accessibilityRole={onMuscleSelect ? undefined : "image"}
         style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }}
       >
-        <Svg width="100%" height="100%" viewBox="0 0 280 500" preserveAspectRatio="xMidYMid meet">
+        <Svg width="100%" height="100%" viewBox={compact ? "35 0 250 540" : "0 0 320 540"} preserveAspectRatio="xMidYMid meet">
         <Defs>
           {gradient('primary')}
           {gradient('secondary')}
           {gradient('inactive')}
-          <LinearGradient id={`${id}-body`} x1="0" y1="0.25" x2="1" y2="0.65">
-            <Stop offset="0" stopColor="#66736A" />
-            <Stop offset="0.28" stopColor="#39443C" />
-            <Stop offset="0.68" stopColor="#263129" />
-            <Stop offset="1" stopColor="#141C17" />
-          </LinearGradient>
           {Array.from(volumesById.values()).map((volume) => (
             <LinearGradient
               key={volumeGradientId(id, volume.muscleId)}
@@ -335,73 +339,24 @@ export function MuscleEngagementMap({
             </LinearGradient>
           ))}
         </Defs>
-        <Ellipse cx="140" cy="489" rx="58" ry="5" fill="#6DEB59" opacity={0.09} />
-
-        <Path d={leg} fill={`url(#${id}-body)`} stroke="#738177" strokeWidth={1.5} strokeLinejoin="round" />
-        <Path d={leg} transform="translate(280 0) scale(-1 1)" fill={`url(#${id}-body)`} stroke="#738177" strokeWidth={1.5} strokeLinejoin="round" />
-        <Path d={arm} fill={`url(#${id}-body)`} stroke="#738177" strokeWidth={1.5} strokeLinejoin="round" />
-        <Path d={arm} transform="translate(280 0) scale(-1 1)" fill={`url(#${id}-body)`} stroke="#738177" strokeWidth={1.5} strokeLinejoin="round" />
-        <Path d={torso} fill={`url(#${id}-body)`} stroke="#829087" strokeWidth={1.8} strokeLinejoin="round" />
-
-        {halfRegions.map((region, index) => (
-          <MuscleShape
-            key={`left-${region.group}-${index}`}
-            region={region}
-            roles={roles}
-            id={id}
-            volume={volumesById.get(region.group)}
-            selected={selectedMuscleId === region.group}
-            onMuscleSelect={volumes ? onMuscleSelect : undefined}
-          />
+        {['left', 'right'].map((side) => (
+          <G key={side} transform={side === 'right' ? 'translate(320 0) scale(-1 1)' : undefined}>
+            <Path d={silhouette} fill="#D7E1E0" stroke="#D7E1E0" strokeWidth={2} strokeLinejoin="round" />
+            <Path d="M111 363 Q120 355 130 367 Q125 382 116 377Z" fill="#AEC1B9" />
+            {regions.map((region, index) => (
+              <MuscleShape
+                key={`${region.group}-${index}`}
+                region={region}
+                roles={roles}
+                id={id}
+                volume={volumesById.get(region.group)}
+                selected={selectedMuscleId === region.group}
+                onMuscleSelect={onMuscleSelect}
+              />
+            ))}
+          </G>
         ))}
-        {halfRegions.map((region, index) => (
-          <MuscleShape
-            key={`right-${region.group}-${index}`}
-            region={region}
-            roles={roles}
-            id={id}
-            mirrored
-            volume={volumesById.get(region.group)}
-            selected={selectedMuscleId === region.group}
-            onMuscleSelect={volumes ? onMuscleSelect : undefined}
-          />
-        ))}
-
-        <Circle cx="140" cy="40" r="22" fill={`url(#${id}-body)`} stroke="#829087" strokeWidth={1.6} />
-        <Path d="M126 60 C129 73 125 79 116 83 L164 83 C155 79 151 73 154 60 Z" fill={`url(#${id}-body)`} stroke="#738177" strokeWidth={1.2} />
-        {view === 'front' ? (
-          <Path d="M140 30 L140 48 M135 53 C138 55 142 55 145 53" fill="none" stroke="#89968C" strokeOpacity={0.42} strokeWidth={1.2} strokeLinecap="round" />
-        ) : (
-          <Path d="M130 34 C135 28 145 28 150 34 M133 50 C137 54 143 54 147 50" fill="none" stroke="#89968C" strokeOpacity={0.42} strokeWidth={1.2} strokeLinecap="round" />
-        )}
-
-        {view === 'front' ? (
-          <Path d="M140 104 L140 231 M94 143 C106 151 119 155 134 157 M186 143 C174 151 161 155 146 157 M100 101 C111 91 126 89 140 96 C154 89 169 91 180 101 M99 205 C110 212 121 215 134 216 M181 205 C170 212 159 215 146 216 M105 326 C114 335 126 337 137 332 M175 326 C166 335 154 337 143 332 M120 395 C127 390 133 390 138 394 M160 395 C153 390 147 390 142 394" fill="none" stroke="#A5B0A7" strokeOpacity={0.4} strokeWidth={1.2} />
-        ) : (
-          <Path d="M140 83 L140 230 M116 99 C124 117 130 132 137 145 M164 99 C156 117 150 132 143 145 M100 172 C110 184 121 190 135 192 M180 172 C170 184 159 190 145 192 M108 261 C118 270 129 272 138 270 M172 261 C162 270 151 272 142 270 M113 324 C121 333 130 335 138 331 M167 324 C159 333 150 335 142 331 M121 401 C127 394 133 393 138 398 M159 401 C153 394 147 393 142 398" fill="none" stroke="#A5B0A7" strokeOpacity={0.34} strokeWidth={1.2} />
-        )}
-        <Path d="M70 144 L80 178 M210 144 L200 178 M116 475 L138 475 M164 475 L142 475" fill="none" stroke="#859188" strokeOpacity={0.48} strokeWidth={1.1} strokeLinecap="round" />
-        {lateralDeltsPath ? (
-          <>
-            <Path
-              d={lateralDeltsPath}
-              fill="transparent"
-              stroke="transparent"
-              strokeWidth={14}
-              pointerEvents="auto"
-              onPress={onMuscleSelect ? () => onMuscleSelect('lateralDelts') : undefined}
-            />
-            <Path
-              d={lateralDeltsPath}
-              transform="translate(280 0) scale(-1 1)"
-              fill="transparent"
-              stroke="transparent"
-              strokeWidth={14}
-              pointerEvents="auto"
-              onPress={onMuscleSelect ? () => onMuscleSelect('lateralDelts') : undefined}
-            />
-          </>
-        ) : null}
+        <Path d={head} fill="#D7E1E0" />
         </Svg>
       </View>
     </View>

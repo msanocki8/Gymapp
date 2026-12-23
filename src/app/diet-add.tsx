@@ -2,7 +2,8 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 import {
   AddIcon,
@@ -119,7 +120,7 @@ export default function DietAddScreen() {
   const [saved, setSaved] = useState<FoodItem[]>([]);
   const [online, setOnline] = useState<FoodItem[]>([]);
   const [recent, setRecent] = useState<(FoodItem & { lastGrams: number | null })[]>([]);
-  const [quickAddFeedback, setQuickAddFeedback] = useState<string | null>(null);
+  const [quickAddFeedback, setQuickAddFeedback] = useState<{ name: string; grams: number } | null>(null);
   const [quickAddError, setQuickAddError] = useState<string | null>(null);
   const [quickAdding, setQuickAdding] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -257,14 +258,15 @@ export default function DietAddScreen() {
 
   const quickAddRecent = async (item: FoodItem, grams: number) => {
     if (!userId || quickAdding) return;
+    Keyboard.dismiss();
     setQuickAdding(true);
     setQuickAddError(null);
     setQuickAddFeedback(null);
     try {
       await addFoodToDay(userId, { dateKey, meal, food: item, grams });
-      setQuickAddFeedback(`Dodano ${item.name} · ${grams} g`);
+      setQuickAddFeedback({ name: item.name, grams });
       if (quickAddTimer.current) clearTimeout(quickAddTimer.current);
-      quickAddTimer.current = setTimeout(() => setQuickAddFeedback(null), 2200);
+      quickAddTimer.current = setTimeout(() => setQuickAddFeedback(null), 4500);
     } catch (reason) {
       setQuickAddError(errorText(reason, 'Nie udało się szybko dodać produktu.'));
     } finally {
@@ -417,7 +419,7 @@ export default function DietAddScreen() {
 
   return (
     <WorkoutScreen>
-      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {mode === 'search' ? (
           <>
             <DietHeader eyebrow={`DODAJ DO: ${mealLabel.toUpperCase()}`} title="Znajdź produkt" />
@@ -482,7 +484,6 @@ export default function DietAddScreen() {
                 );
               }) : <MutedNote center>Brak ostatnio dodanych produktów.</MutedNote>}
             </FoodList>
-            {quickAddFeedback ? <MutedNote center>{quickAddFeedback}</MutedNote> : null}
             {quickAddError ? <Text style={dietUi.error}>{quickAddError}</Text> : null}
             <AddOwnProductButton
               onPress={() => {
@@ -737,11 +738,51 @@ export default function DietAddScreen() {
           </>
         ) : null}
       </ScrollView>
+      {mode === 'search' && quickAddFeedback ? (
+        <View style={styles.addConfirmation} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          <View style={styles.confirmationIcon}>
+            <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" accessible={false}>
+              <Path d="m5 12 4 4L19 6" stroke="#142307" strokeWidth={2.8} strokeLinecap="round" strokeLinejoin="round" />
+            </Svg>
+          </View>
+          <View style={styles.confirmationCopy}>
+            <Text style={styles.confirmationTitle}>Dodano do posiłku</Text>
+            <Text style={styles.confirmationDetail}>
+              {quickAddFeedback.name} · {quickAddFeedback.grams} g
+            </Text>
+          </View>
+        </View>
+      ) : null}
     </WorkoutScreen>
   );
 }
 
 const styles = StyleSheet.create({
+  scroll: { flex: 1 },
+  addConfirmation: {
+    alignItems: 'center',
+    backgroundColor: '#182916',
+    borderColor: '#8DD335',
+    borderRadius: 19,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 12,
+    marginHorizontal: 16,
+    marginBottom: 10,
+    marginTop: 6,
+    padding: 12,
+  },
+  confirmationIcon: {
+    alignItems: 'center',
+    backgroundColor: '#ACEB3C',
+    borderRadius: 13,
+    height: 38,
+    justifyContent: 'center',
+    width: 38,
+  },
+  confirmationCopy: { flex: 1, minWidth: 0 },
+  confirmationTitle: { color: '#C4F76C', fontSize: 15, fontWeight: '900' },
+  confirmationDetail: { color: '#F0F6ED', fontSize: 13, fontWeight: '700', marginTop: 3 },
   page: { gap: 12, paddingBottom: 40, paddingHorizontal: 16, paddingTop: 12 },
   foodName: { color: '#F5F7F2', fontSize: 14, fontWeight: '800' },
   amountCard: { gap: 12, padding: 16 },

@@ -1,15 +1,14 @@
 import { SymbolView } from 'expo-symbols';
-import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Circle, Defs, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { DimensionValue } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AmbientBackground } from '@/components/ambient-background';
 import { APP_BOTTOM_BAR_CONTENT_HEIGHT } from '@/components/app-bottom-bar';
-import { HistoryMoreButton } from '@/components/history-more-button';
+import { GymFlame } from '@/components/gym-flame';
 import { HistorySessionCard } from '@/components/history-session-card';
 import { MuscleBars, ObsidianCard } from '@/components/obsidian-card';
 import { SessionDetails } from '@/components/session-details';
@@ -20,8 +19,18 @@ import { lastTrainedAtByArea, sumSetsByArea } from '@/lib/plan-muscles';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEKS_SHOWN = 8;
-const RECENT_COUNT = 3;
 
+function isTimerSession(session: WorkoutSession) {
+  return session.focus.startsWith('Sporty walki · ') && / · \d+ rund$/.test(session.name);
+}
+
+function dayActivity(sessions: WorkoutSession[] = []) {
+  if (!sessions.length) return undefined;
+  const timers = sessions.filter(isTimerSession).length;
+  if (timers === 0) return { variant: 'lit', label: 'trening siłowy' } as const;
+  if (timers === sessions.length) return { variant: 'timer', label: 'trening z timerem' } as const;
+  return { variant: 'mixed', label: 'trening siłowy i trening z timerem' } as const;
+}
 function startOfWeek(date: Date) {
   const start = new Date(date);
   start.setHours(0, 0, 0, 0);
@@ -89,6 +98,25 @@ export default function HistoryScreen() {
   const chartValues = weeks.map((week) => (chartMetric === 'minutes' ? week.minutes : week.workouts));
   const chartMax = Math.max(1, ...chartValues);
 
+  const [pickedDate, setPickedDate] = useState<Date | null>(null);
+  const [monthOffset, setMonthOffset] = useState(0);
+  const [musclesOpen, setMusclesOpen] = useState(false);
+  const activeDate = pickedDate ?? new Date(sessions.reduce((latest, session) => Math.max(latest, session.completedAt), 0) || now);
+  const month = new Date(activeDate.getFullYear(), activeDate.getMonth() + monthOffset, 1);
+  const monthStartOffset = (month.getDay() + 6) % 7;
+  const monthLength = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const dayKey = (date: Date) => date.toDateString();
+  const sessionsByDay = new Map<string, WorkoutSession[]>();
+  for (const session of sessions) {
+    const key = dayKey(new Date(session.completedAt));
+    sessionsByDay.set(key, [...(sessionsByDay.get(key) ?? []), session]);
+  }
+  const pickedSessions = sessionsByDay.get(dayKey(activeDate)) ?? [];
+  const chartPoints = chartValues.map((value, index) => ({ x: 17 + index * 44, y: 96 - value / chartMax * 70 }));
+  const chartPath = chartPoints.map(({ x, y }, index) => {
+    if (index === 0) return `M${x} ${y}`;
+    return `C${x - 22} ${chartPoints[index - 1].y} ${x - 22} ${y} ${x} ${y}`;
+  }).join(' ');
   const localTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const areaSets = useMemo(() => sumSetsByArea(calculateMuscleVolume({
     exercises: [],
@@ -199,8 +227,99 @@ export default function HistoryScreen() {
 
           <ObsidianCard radius={24} contentStyle={styles.card}>
             <View style={styles.cardHeader}>
+              <Text style={[styles.cardTitle, { textTransform: 'capitalize' }]}>
+                {month.toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' })}
+              </Text>
+              <View style={styles.monthControls}>
+                {[-1, 1].map((step) => (
+                  <Pressable
+                    key={step}
+                    accessibilityRole="button"
+                    accessibilityLabel={step < 0 ? 'Poprzedni miesiąc' : 'Następny miesiąc'}
+                    hitSlop={{ top: 5, bottom: 5 }}
+                    onPress={() => setMonthOffset((offset) => offset + step)}
+                    style={({ pressed }) => [styles.monthControl, pressed && styles.monthPressed]}>
+                    <Svg width={20} height={20} viewBox="0 0 24 24">
+                      <Path
+                        d={step < 0 ? 'M15 5L8 12L15 19' : 'M9 5L16 12L9 19'}
+                        fill="none"
+                        stroke="#B2ED48"
+                        strokeWidth={2.5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </Svg>
+                  </Pressable>
+                ))}
+                <View pointerEvents="none" style={styles.monthDivider} />
+              </View>
+            </View>
+            <View style={styles.calendarGrid}>
+              {['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd'].map(day => <Text key={day} style={styles.weekday}>{day}</Text>)}
+              {Array.from({ length: monthStartOffset }, (_, index) => <View key={`blank-${index}`} style={styles.dayCell} />)}
+              {Array.from({ length: monthLength }, (_, index) => {
+                const date = new Date(month.getFullYear(), month.getMonth(), index + 1);
+                const key = dayKey(date);
+                const selected = key === dayKey(activeDate);
+                const activity = dayActivity(sessionsByDay.get(key));
+                return (
+                  <View key={key} style={styles.dayCell}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={date.toLocaleDateString('pl-PL', { dateStyle: 'full' }) + (activity ? ', ' + activity.label : '')}
+                      accessibilityState={{ selected }}
+                      onPress={() => { setPickedDate(date); setMonthOffset(0); }}
+                      style={({ pressed }) => [styles.dayButton, pressed && styles.dayPressed]}>
+                      {activity && (
+                        <View pointerEvents="none" style={styles.dayFlame}>
+                          <GymFlame size={36} variant={activity.variant} />
+                        </View>
+                      )}
+                      <Text
+                        maxFontSizeMultiplier={activity ? 1.12 : 1.4}
+                        style={[styles.dayText, selected && styles.dayTextSelected, activity && styles.dayTextTrained]}>
+                        {index + 1}
+                      </Text>
+                      {selected && <View style={styles.dayIndicator} />}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+            <View style={styles.dayResults}>
+              <Text style={styles.eyebrow}>{activeDate.toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase()}</Text>
+          {deleteError ? (
+            <Text accessibilityRole="alert" style={styles.errorText}>{deleteError}</Text>
+          ) : null}
+          {sessionsLoading ? (
+            <ObsidianCard contentStyle={styles.infoCard}>
+              <ActivityIndicator color="#A3E635" />
+              <Text style={styles.infoText}>Wczytywanie historii treningów…</Text>
+            </ObsidianCard>
+          ) : sessionsError ? (
+            <ObsidianCard contentStyle={styles.errorCard}>
+              <Text accessibilityRole="alert" style={styles.errorText}>{sessionsError}</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => { void reloadSessions(); }}
+                style={styles.retryButton}>
+                <Text style={styles.retryText}>Spróbuj ponownie</Text>
+              </Pressable>
+            </ObsidianCard>
+          ) : pickedSessions.length ? (
+              <View style={styles.list}>
+                {pickedSessions.map(session => (
+                  <HistorySessionCard key={session.id} session={session} onPress={() => setSelectedSession(session)} />
+                ))}
+              </View>
+            ) : <Text style={styles.cardSubtitle}>Brak zapisanych treningów</Text>}
+            </View>
+          </ObsidianCard>
+
+          <ObsidianCard radius={24} contentStyle={styles.card}>
+            <View style={styles.cardHeader}>
               <View style={styles.flexShrink}>
-                <Text style={styles.cardTitle}>{chartMetric === 'minutes' ? 'Minuty' : 'Treningi'}</Text>
+                <Text style={styles.cardTitle}>Aktywność</Text>
                 <Text style={styles.cardSubtitle}>ostatnie {WEEKS_SHOWN} tygodni</Text>
               </View>
               <View accessibilityRole="tablist" style={styles.toggle}>
@@ -221,37 +340,46 @@ export default function HistoryScreen() {
                 })}
               </View>
             </View>
-            <View style={styles.chart}>
-              {weeks.map((week, index) => {
-                const value = chartValues[index];
-                return (
-                  <View
-                    key={week.key}
-                    style={styles.chartColumn}
-                    accessible
-                    accessibilityLabel={`Tydzień ${week.label}: ${value} ${chartMetric === 'minutes' ? 'minut' : workoutCountForm(value)}`}>
-                    {value > 0 ? <Text style={styles.chartValue}>{value}</Text> : null}
-                    {value > 0 ? (
-                      <LinearGradient
-                        colors={['#BEF264', '#22C55E']}
-                        style={[
-                          styles.chartBar,
-                          { height: `${Math.max(8, Math.round((value / chartMax) * 82))}%` as DimensionValue },
-                          week.current && styles.chartBarCurrent,
-                        ]}
-                      />
-                    ) : (
-                      <View style={styles.chartBarEmpty} />
-                    )}
-                    <Text style={[styles.chartLabel, week.current && styles.chartLabelCurrent]}>{week.label}</Text>
-                  </View>
-                );
-              })}
-            </View>
+            <Svg width="100%" height={143} viewBox="0 0 342 122" accessibilityLabel={weeks.map((week, index) => `${week.label}: ${chartValues[index]}`).join(', ')}>
+              <Defs>
+                <LinearGradient id="historyFill" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <Stop offset="0%" stopColor="#A3E635" stopOpacity={0.4} />
+                  <Stop offset="100%" stopColor="#4ADE80" stopOpacity={0.03} />
+                </LinearGradient>
+              </Defs>
+              {[26, 50, 74, 98].map(y => <Path key={y} d={`M4 ${y}H338`} stroke="#29342D" strokeDasharray="3 4" />)}
+              <Path d={`${chartPath}V98H17Z`} fill="url(#historyFill)" />
+              <Path d={chartPath} stroke="#ADEB47" strokeWidth={2.5} fill="none" />
+              {chartPoints.map(({ x, y }, index) => (
+                <Fragment key={weeks[index].label}>
+                  <Circle cx={x} cy={y} r={3.5} stroke="#ADEB47" strokeWidth={2} fill="#0E1911" />
+                  {chartValues[index] > 0 && <SvgText x={x} y={y - 10} textAnchor="middle" fill="#F3F8F2" fontSize={10}>{chartValues[index]}</SvgText>}
+                  <SvgText x={x} y={118} textAnchor="middle" fill={weeks[index].current ? '#ADEB47' : '#A0AEA2'} fontSize={10}>{weeks[index].label}</SvgText>
+                </Fragment>
+              ))}
+            </Svg>
           </ObsidianCard>
 
+          <View style={styles.insightRow}>
+            <ObsidianCard style={styles.insightCard} contentStyle={styles.card}>
+              <Text style={styles.eyebrow}>CAŁA HISTORIA</Text>
+              <Text style={styles.cardTitle}>{sessions.length} {workoutCountForm(sessions.length)}</Text>
+              <Text style={styles.cardSubtitle}>{Math.floor(totalMinutes / 60)} h {totalMinutes % 60} min w ruchu</Text>
+            </ObsidianCard>
+            <ObsidianCard style={styles.insightCard} contentStyle={styles.card}>
+              <Text style={styles.eyebrow}>OSTATNIE 7 DNI</Text>
+              <Text style={styles.cardTitle}>{lastSevenDaysCount} {workoutCountForm(lastSevenDaysCount)}</Text>
+            </ObsidianCard>
+          </View>
           <ObsidianCard radius={24} contentStyle={styles.card}>
-            <Text style={styles.cardTitle}>Mięśnie w tym tygodniu</Text>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: musclesOpen }} onPress={() => setMusclesOpen(!musclesOpen)} style={styles.cardHeader}>
+              <View>
+                <Text style={styles.cardTitle}>Partie mięśniowe</Text>
+                <Text style={styles.cardSubtitle}>W tym tygodniu · {setsLabel(areaSets.reduce((total, area) => total + area.sets, 0))}</Text>
+              </View>
+              <Text style={styles.calendarAccent}>{musclesOpen ? '⌄' : '›'}</Text>
+            </Pressable>
+            {musclesOpen && <View>
             <Text style={styles.cardSubtitle}>serie główne + pomocnicze (0,5)</Text>
             <View style={styles.musclesBars}>
               <MuscleBars
@@ -264,54 +392,9 @@ export default function HistoryScreen() {
                 }))}
               />
             </View>
-            {neglectedText ? <Text style={styles.warning}>{neglectedText}</Text> : null}
+            {neglectedText ? <Text style={styles.warning}>{neglectedText}</Text> : null}</View>}
           </ObsidianCard>
 
-          <View style={styles.sectionHeader}>
-            <View style={styles.flexShrink}>
-              <Text style={styles.eyebrow}>{sessions.length} {sessions.length === 1 ? 'ZAPISANY' : sessions.length >= 2 && sessions.length <= 4 ? 'ZAPISANE' : 'ZAPISANYCH'}</Text>
-              <Text style={styles.sectionTitle}>Ostatnie treningi</Text>
-            </View>
-          </View>
-          {deleteError ? (
-            <Text accessibilityRole="alert" style={styles.errorText}>{deleteError}</Text>
-          ) : null}
-          {sessionsLoading ? (
-            <ObsidianCard contentStyle={styles.infoCard}>
-              <ActivityIndicator color="#A3E635" />
-              <Text style={styles.infoText}>Wczytywanie historii treningów…</Text>
-            </ObsidianCard>
-          ) : sessionsError ? (
-            <ObsidianCard contentStyle={styles.errorCard}>
-              <Text accessibilityRole="alert" style={styles.errorText}>{sessionsError}</Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => { void reloadSessions(); }}
-                style={styles.retryButton}>
-                <Text style={styles.retryText}>Spróbuj ponownie</Text>
-              </Pressable>
-            </ObsidianCard>
-          ) : sessions.length > 0 ? (
-            <View style={styles.list}>
-              {sessions.slice(0, RECENT_COUNT).map((session) => (
-                <HistorySessionCard key={session.id} session={session} onPress={() => setSelectedSession(session)} />
-              ))}
-              <HistoryMoreButton sessions={sessions} shown={RECENT_COUNT} onPress={() => router.push('/history-calendar')} />
-            </View>
-          ) : (
-            <ObsidianCard contentStyle={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>Tu pojawi się Twój progres</Text>
-              <Text style={styles.emptyText}>
-                Zakończony trening zapisze się automatycznie. Na razie nie ma tu żadnych wpisów.
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => router.push('/workout-flow')}
-                style={styles.emptyButton}>
-                <Text style={styles.emptyButtonText}>Wybierz trening</Text>
-              </Pressable>
-            </ObsidianCard>
-          )}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -319,6 +402,27 @@ export default function HistoryScreen() {
 }
 
 const styles = StyleSheet.create({
+  monthControls: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#111710',
+    borderColor: '#30402A', borderWidth: 1, borderRadius: 13,
+  },
+  monthControl: { width: 44, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
+  monthPressed: { backgroundColor: '#263C1B' },
+  monthDivider: { position: 'absolute', left: 44, height: 16, width: 1, backgroundColor: '#35432F' },
+  calendarAccent: { color: '#B5EC56' },
+  calendarGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 1, marginTop: 12 },
+  weekday: { width: '14.2857%', textAlign: 'center', color: '#A1AEA2', fontSize: 11, marginBottom: 4 },
+  dayCell: { width: '14.2857%', alignItems: 'center' },
+  dayButton: { width: '100%', height: 42, justifyContent: 'center', alignItems: 'center' },
+  dayPressed: { opacity: 0.7, transform: [{ scale: 0.95 }] },
+  dayFlame: { position: 'absolute', top: 0 },
+  dayText: { color: '#E4EBE5', fontSize: 13, lineHeight: 16, fontWeight: '700', includeFontPadding: false },
+  dayTextSelected: { color: '#BEF264', fontWeight: '900' },
+  dayTextTrained: { color: '#10280A', fontSize: 12, fontWeight: '900', letterSpacing: -0.4, transform: [{ translateY: 1 }] },
+  dayIndicator: { position: 'absolute', bottom: 1, height: 3, width: 18, borderRadius: 2, backgroundColor: '#BEF264' },
+  dayResults: { borderTopWidth: 1, borderTopColor: '#2D422B', paddingTop: 13, marginTop: 14, gap: 9 },
+  insightRow: { flexDirection: 'row', gap: 9 },
+  insightCard: { flex: 1 },
   screen: { backgroundColor: '#000000', flex: 1, overflow: 'hidden' },
   flex: { flex: 1 },
   flexShrink: { flexShrink: 1, minWidth: 0 },

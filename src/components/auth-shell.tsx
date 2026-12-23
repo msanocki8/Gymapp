@@ -3,6 +3,7 @@ import { PropsWithChildren } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AmbientBackground } from '@/components/ambient-background';
 import { useAuth } from '@/hooks/use-auth';
 
 export function AuthShell({ children }: PropsWithChildren) {
@@ -10,6 +11,7 @@ export function AuthShell({ children }: PropsWithChildren) {
 
   return (
     <SafeAreaView className="flex-1 bg-ink-950" edges={['top', 'bottom']}>
+      <AmbientBackground />
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           className="flex-1"

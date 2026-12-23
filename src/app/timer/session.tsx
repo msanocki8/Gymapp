@@ -1,6 +1,5 @@
+import { AmbientBackground } from '@/components/ambient-background';
 import { StatusBar } from 'expo-status-bar';
-import { useKeepAwake } from 'expo-keep-awake';
-import * as ScreenOrientation from 'expo-screen-orientation';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -14,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useIntervalTimerAudio } from '@/components/interval-timer-audio-provider';
+import { useTimerKeepAwake } from '@/hooks/use-timer-keep-awake';
 import { useGymApp } from '@/hooks/use-gym-app';
 import {
   formatIntervalTimerClock,
@@ -24,11 +24,15 @@ import {
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
+function isRoundWarning(snapshot: IntervalTimerSnapshot) {
+  return snapshot.phase === 'round' && snapshot.remainingSeconds >= 1 && snapshot.remainingSeconds <= 10;
+}
+
 export default function IntervalTimerSessionScreen() {
-  useKeepAwake();
+  useTimerKeepAwake();
   const router = useRouter();
   const { recordSession } = useGymApp();
-  const { audioError, playBeep } = useIntervalTimerAudio();
+  const { audioError, playBeep, playFinish, stopSound } = useIntervalTimerAudio();
   const params = useLocalSearchParams<{
     discipline?: string | string[];
     rounds?: string | string[];
@@ -62,12 +66,13 @@ export default function IntervalTimerSessionScreen() {
     config && validStartTime
       ? getIntervalTimerSnapshot(config, startedAt, Date.now())
       : null);
+  const clock = useRef({ offset: 0, pausedAt: null as number | null, phaseStart: startedAt });
+  const [paused, setPaused] = useState(false);
   const snapshotRef = useRef<IntervalTimerSnapshot | null>(null);
-  const warnedSecondRef = useRef<number | null>(null);
+  const exiting = useRef(false);
   const saveStartedRef = useRef(false);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [orientationMessage, setOrientationMessage] = useState<string | null>(null);
   const { width, height } = useWindowDimensions();
 
   const saveCompletedSession = useCallback(async () => {
@@ -108,78 +113,79 @@ export default function IntervalTimerSessionScreen() {
     }
   }, [config, recordSession]);
 
-  useEffect(() => {
-    if (Platform.OS !== 'web') return undefined;
-    let active = true;
-    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(
-      (error: unknown) => {
-        if (!active) return;
-        console.error('Przeglądarka nie mogła zablokować orientacji poziomej.', error);
-        setOrientationMessage('Obróć urządzenie poziomo, aby wygodniej korzystać z timera.');
-      },
-    );
+  const updateTimer = useCallback(() => {
+    if (!config || !validStartTime || exiting.current) return;
+    const timer = clock.current;
+    const virtualNow = (timer.pausedAt ?? Date.now()) + timer.offset;
+    // Extra time extends the current phase even beyond its configured duration.
+    const phaseTime = Math.max(timer.phaseStart, virtualNow);
+    const previous = snapshotRef.current;
+    const next = getIntervalTimerSnapshot(config, startedAt, phaseTime);
+    if (next.phase !== 'complete') {
+      const cycle = config.roundSeconds + config.breakSeconds;
+      timer.phaseStart = startedAt + 1000 * ((next.round - 1) * cycle
+        + (next.phase === 'rest' ? config.roundSeconds : 0));
+      next.remainingSeconds += Math.ceil((phaseTime - virtualNow) / 1000);
+    }
+    const changed = !previous ||
+      previous.phase !== next.phase ||
+      previous.round !== next.round ||
+      previous.remainingSeconds !== next.remainingSeconds;
 
-    return () => {
-      active = false;
-      void ScreenOrientation.unlockAsync().catch((error: unknown) => {
-        console.error('Nie udało się przywrócić orientacji ekranu.', error);
-      });
-    };
-  }, []);
+    if (changed) {
+      snapshotRef.current = next;
+      setSnapshot(next);
+    }
 
-  useEffect(() => {
-    if (!config || !validStartTime) return undefined;
-    let timerInterval: ReturnType<typeof setInterval> | null = null;
-    const updateTimer = () => {
-      const previous = snapshotRef.current;
-      const next = getIntervalTimerSnapshot(config, startedAt, Date.now());
-      const changed = !previous ||
-        previous.phase !== next.phase ||
-        previous.round !== next.round ||
-        previous.remainingSeconds !== next.remainingSeconds;
-
-      if (changed) {
-        snapshotRef.current = next;
-        setSnapshot(next);
-      }
-
-      if (previous && (previous.phase !== next.phase || previous.round !== next.round)) {
-        warnedSecondRef.current = null;
-        if (
-          next.phase === 'rest' ||
-          next.phase === 'complete' ||
-          (next.phase === 'round' && next.round > previous.round)
-        ) {
-          playBeep();
-        }
-      }
-
-      if (next.phase === 'complete') {
-        if (!previous || previous.phase !== 'complete') void saveCompletedSession();
-        if (timerInterval !== null) clearInterval(timerInterval);
-      }
-    };
-
-    timerInterval = setInterval(updateTimer, 100);
-    return () => {
-      if (timerInterval !== null) clearInterval(timerInterval);
-    };
-  }, [config, playBeep, saveCompletedSession, startedAt, validStartTime]);
-
-  useEffect(() => {
-    if (snapshot?.phase !== 'round' || snapshot.remainingSeconds > 10 || snapshot.remainingSeconds < 1) {
-      warnedSecondRef.current = null;
+    if (!changed) return;
+    if (next.phase === 'complete') {
+      playFinish();
+      void saveCompletedSession();
       return;
     }
-    if (warnedSecondRef.current === snapshot.remainingSeconds) return;
-    warnedSecondRef.current = snapshot.remainingSeconds;
-    playBeep();
-  }, [playBeep, snapshot?.phase, snapshot?.remainingSeconds]);
+
+    const phaseChanged = previous && (previous.phase !== next.phase || previous.round !== next.round);
+    if (isRoundWarning(next) || phaseChanged) playBeep();
+  }, [config, playBeep, playFinish, saveCompletedSession, startedAt, validStartTime]);
+
+  const complete = snapshot?.phase === 'complete';
+  useEffect(() => {
+    if (!config || !validStartTime || paused) return;
+    updateTimer();
+    if (complete) return;
+    const timerInterval = setInterval(updateTimer, 100);
+    return () => clearInterval(timerInterval);
+  }, [complete, config, paused, updateTimer, validStartTime]);
+
+  const togglePause = () => {
+    const timer = clock.current;
+    const now = Date.now();
+    if (timer.pausedAt === null) {
+      timer.pausedAt = now;
+    } else {
+      timer.offset -= now - timer.pausedAt;
+      timer.pausedAt = null;
+    }
+    setPaused(timer.pausedAt !== null);
+    updateTimer();
+  };
+
+  const adjustTime = (seconds: number) => {
+    clock.current.offset -= seconds * 1000;
+    updateTimer();
+  };
+
+  const exitTimer = () => {
+    exiting.current = true;
+    stopSound();
+    if (router.canGoBack()) router.back();
+    else router.replace('/timer/setup');
+  };
 
   if (!config || !validStartTime || !snapshot) return <Redirect href="/timer/setup" />;
 
-  const isWarning = snapshot.phase === 'round' && snapshot.remainingSeconds <= 10;
-  const clockSize = Math.min(250, Math.max(100, Math.floor(Math.min(width * 0.42, height * 0.62))));
+  const isWarning = isRoundWarning(snapshot);
+  const clockSize = Math.min(250, Math.max(100, Math.floor(Math.min(width * 0.42, (height - 115) * 0.72))));
   const phaseLabel = snapshot.phase === 'complete'
     ? 'KONIEC TRENINGU'
     : snapshot.phase === 'rest'
@@ -190,6 +196,7 @@ export default function IntervalTimerSessionScreen() {
     <SafeAreaView
       edges={['top', 'right', 'bottom', 'left']}
       style={[styles.screen, isWarning && styles.warningScreen]}>
+      {!isWarning && <AmbientBackground />}
       <Stack.Screen
         options={{
           orientation: 'landscape',
@@ -199,9 +206,14 @@ export default function IntervalTimerSessionScreen() {
       <StatusBar hidden />
       <View style={styles.topbar}>
         <Text style={styles.discipline}>{config.discipline.toUpperCase()}</Text>
-        <Text style={styles.sessionSummary}>
-          {config.rounds} RUND · {formatIntervalTimerClock(config.roundSeconds)} PRACY
-        </Text>
+        <View style={styles.topbarActions}>
+          <Text style={styles.sessionSummary}>
+            {config.rounds} RUND · {formatIntervalTimerClock(config.roundSeconds)} PRACY
+          </Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Zamknij timer" onPress={exitTimer} style={styles.closeButton}>
+            <Text style={styles.closeText}>×</Text>
+          </Pressable>
+        </View>
       </View>
 
       <View style={styles.clockArea}>
@@ -248,21 +260,27 @@ export default function IntervalTimerSessionScreen() {
             ) : null}
             <Pressable
               accessibilityRole="button"
-              onPress={() => router.back()}
+              onPress={exitTimer}
               style={({ pressed }) => [styles.doneButton, pressed && styles.pressed]}>
               <Text style={styles.doneText}>ZAKOŃCZ</Text>
             </Pressable>
           </View>
         ) : (
-          <Text style={styles.footerHint}>
-            {snapshot.phase === 'rest'
-              ? 'ZŁAP ODDECH'
-              : isWarning
-                ? 'OSTATNIE SEKUNDY'
-                : 'TRZYMAJ TEMPO'}
-          </Text>
+          <View style={styles.controls}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Odejmij 15 sekund" onPress={() => adjustTime(-15)} style={styles.timerButton}>
+              <Text style={styles.timerButtonText}>‹  −15 s</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={togglePause} style={[styles.timerButton, styles.pauseButton]}>
+              <Text style={styles.timerButtonText}>{paused ? 'Wznów' : 'Pauza'}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Dodaj 15 sekund" onPress={() => adjustTime(15)} style={styles.timerButton}>
+              <Text style={styles.timerButtonText}>+15 s  ›</Text>
+            </Pressable>
+          </View>
         )}
-        {orientationMessage ? <Text style={styles.infoMessage}>{orientationMessage}</Text> : null}
+        {Platform.OS === 'web' && height > width ? (
+          <Text style={styles.infoMessage}>Obróć urządzenie poziomo, aby wygodniej korzystać z timera.</Text>
+        ) : null}
         {audioError ? <Text style={styles.infoMessage}>{audioError}</Text> : null}
       </View>
     </SafeAreaView>
@@ -287,6 +305,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     minHeight: 28,
   },
+  topbarActions: { alignItems: 'center', flexDirection: 'row', gap: 12 },
+  closeButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#171e18',
+  },
+  closeText: { color: '#F3F6F0', fontSize: 26, lineHeight: 28 },
   discipline: {
     color: '#A3E635',
     fontSize: 11,
@@ -345,12 +373,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 42,
   },
-  footerHint: {
-    color: 'rgba(240,245,237,0.62)',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 2,
+  controls: { flexDirection: 'row', gap: 8 },
+  timerButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    minWidth: 76,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: '#202820',
   },
+  pauseButton: { backgroundColor: '#314b1f' },
+  timerButtonText: { color: '#F3F6F0', fontSize: 13, fontWeight: '800' },
   completionActions: {
     alignItems: 'center',
     flexDirection: 'row',

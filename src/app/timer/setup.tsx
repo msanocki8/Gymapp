@@ -1,17 +1,19 @@
+import { AmbientBackground } from '@/components/ambient-background';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useMemo, useState } from 'react';
 import {
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { PlanSetKeypad } from '@/components/plan-set-keypad';
 import { useIntervalTimerAudio } from '@/components/interval-timer-audio-provider';
 import {
   getIntervalTimerRouteParams,
@@ -19,9 +21,12 @@ import {
   TIMER_DISCIPLINES,
 } from '@/lib/interval-timer';
 
-function digitsOnly(value: string) {
-  return value.replace(/\D/g, '').slice(0, 2);
-}
+type TimerField = {
+  label: string;
+  unit: string;
+  value: string;
+  onChange: (value: string) => void;
+};
 
 function TimeInput({
   label,
@@ -29,42 +34,36 @@ function TimeInput({
   seconds,
   onMinutesChange,
   onSecondsChange,
+  onEdit,
 }: {
   label: string;
   minutes: string;
   seconds: string;
   onMinutesChange: (value: string) => void;
   onSecondsChange: (value: string) => void;
+  onEdit: (field: TimerField) => void;
 }) {
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
       <View style={styles.timeInputRow}>
-        <View style={styles.timePart}>
-          <TextInput
-            accessibilityLabel={`${label}, minuty`}
-            keyboardType="number-pad"
-            maxLength={2}
-            onChangeText={(value) => onMinutesChange(digitsOnly(value))}
-            selectTextOnFocus
-            style={styles.timeInput}
-            value={minutes}
-          />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${label}, minuty: ${minutes}`}
+          onPress={() => onEdit({ label: `${label} · MIN`, unit: 'MIN', value: minutes, onChange: onMinutesChange })}
+          style={styles.timePart}>
+          <Text style={styles.timeInput}>{minutes}</Text>
           <Text style={styles.timeUnit}>MIN</Text>
-        </View>
+        </Pressable>
         <Text style={styles.timeSeparator}>:</Text>
-        <View style={styles.timePart}>
-          <TextInput
-            accessibilityLabel={`${label}, sekundy`}
-            keyboardType="number-pad"
-            maxLength={2}
-            onChangeText={(value) => onSecondsChange(digitsOnly(value))}
-            selectTextOnFocus
-            style={styles.timeInput}
-            value={seconds}
-          />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${label}, sekundy: ${seconds}`}
+          onPress={() => onEdit({ label: `${label} · SEK`, unit: 'SEK', value: seconds, onChange: onSecondsChange })}
+          style={styles.timePart}>
+          <Text style={styles.timeInput}>{seconds}</Text>
           <Text style={styles.timeUnit}>SEK</Text>
-        </View>
+        </Pressable>
       </View>
     </View>
   );
@@ -73,6 +72,8 @@ function TimeInput({
 export default function IntervalTimerSetupScreen() {
   const router = useRouter();
   const { audioError, playBeep } = useIntervalTimerAudio();
+  const [field, setField] = useState<TimerField | null>(null);
+  const closeKeypad = () => setField(null);
   const [discipline, setDiscipline] = useState<(typeof TIMER_DISCIPLINES)[number]>('Boks');
   const [rounds, setRounds] = useState('5');
   const [roundMinutes, setRoundMinutes] = useState('03');
@@ -112,6 +113,7 @@ export default function IntervalTimerSetupScreen() {
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
+      <AmbientBackground />
       <Stack.Screen options={{ orientation: 'portrait' }} />
       <StatusBar style="light" />
       <ScrollView
@@ -162,21 +164,18 @@ export default function IntervalTimerSetupScreen() {
             <View style={styles.fields}>
               <View style={styles.field}>
                 <Text style={styles.fieldLabel}>ILOŚĆ RUND</Text>
-                <View style={styles.roundsInputWrap}>
-                  <TextInput
-                    accessibilityLabel="Liczba rund"
-                    keyboardType="number-pad"
-                    maxLength={2}
-                    onChangeText={(value) => setRounds(digitsOnly(value))}
-                    selectTextOnFocus
-                    style={styles.roundsInput}
-                    value={rounds}
-                  />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Liczba rund: ${rounds}`}
+                  onPress={() => setField({ label: 'LICZBA RUND', unit: 'RUND', value: rounds, onChange: setRounds })}
+                  style={styles.roundsInputWrap}>
+                  <Text style={styles.roundsInput}>{rounds}</Text>
                   <Text style={styles.roundsUnit}>RUND</Text>
-                </View>
+                </Pressable>
               </View>
 
               <TimeInput
+                onEdit={setField}
                 label="CZAS RUNDY"
                 minutes={roundMinutes}
                 seconds={roundSeconds}
@@ -185,6 +184,7 @@ export default function IntervalTimerSetupScreen() {
               />
 
               <TimeInput
+                onEdit={setField}
                 label="PRZERWA MIĘDZY RUNDAMI"
                 minutes={breakMinutes}
                 seconds={breakSeconds}
@@ -217,11 +217,30 @@ export default function IntervalTimerSetupScreen() {
           </Pressable>
         </View>
       </ScrollView>
+      <Modal transparent animationType="fade" visible={field !== null} onRequestClose={closeKeypad}>
+        <View style={styles.keypadOverlay}>
+          <Pressable accessibilityLabel="Zamknij klawiaturę" style={StyleSheet.absoluteFill} onPress={closeKeypad} />
+          {field && (
+            <PlanSetKeypad
+              target={{ key: field.label, label: field.label, unit: field.unit, step: 1, decimalPlaces: 0 }}
+              value={field.value}
+              onChange={(value) => {
+                if (value.length > 2) return;
+                const next = value || '0';
+                field.onChange(next);
+                setField({ ...field, value: next });
+              }}
+              onDone={closeKeypad}
+            />
+          )}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  keypadOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.65)' },
   safeArea: {
     backgroundColor: '#050706',
     flex: 1,

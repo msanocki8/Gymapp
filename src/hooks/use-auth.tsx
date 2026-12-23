@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 
+import type { WeekTheme } from '@/lib/week-theme';
 import { requireSupabase, supabaseConfigured } from '@/lib/supabase';
 import type { TrainingPreferences } from '@/lib/training-preferences';
 import {
@@ -25,6 +26,7 @@ type AuthContextValue = {
   configurationError: string | null;
   sessionError: string | null;
   weeklyWorkoutGoal: number;
+  setWeekTheme: (theme: WeekTheme) => Promise<void>;
   signIn: (nick: string, password: string) => Promise<void>;
   signUp: (nick: string, password: string, accessKey: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -124,6 +126,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const updatePreferences = useCallback(async (preferences: {
     weekly_workout_goal?: number;
+    week_theme?: WeekTheme;
     training_preferences?: TrainingPreferences;
     onboarding_pending?: false;
   }) => {
@@ -143,6 +146,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
       ? { ...current, user: data.user }
       : current);
   }, [session?.user.id]);
+
+  const setWeekTheme = useCallback((theme: WeekTheme) =>
+    updatePreferences({ week_theme: theme }), [updatePreferences]);
 
   const setWeeklyWorkoutGoal = useCallback((goal: number) =>
     updatePreferences({ weekly_workout_goal: goal }), [updatePreferences]);
@@ -186,9 +192,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
     signOut,
     updateNick,
     setWeeklyWorkoutGoal,
+    setWeekTheme,
     saveTrainingPreferences,
     finishOnboarding,
-  }), [session, isLoading, configurationError, sessionError, weeklyWorkoutGoal, signIn, signUp, signOut, updateNick, setWeeklyWorkoutGoal, saveTrainingPreferences, finishOnboarding]);
+  }), [session, isLoading, configurationError, sessionError, weeklyWorkoutGoal, signIn, signUp, signOut, updateNick, setWeeklyWorkoutGoal, setWeekTheme, saveTrainingPreferences, finishOnboarding]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
